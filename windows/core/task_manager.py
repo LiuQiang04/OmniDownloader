@@ -190,7 +190,8 @@ class TaskManager:
         output_dir_override: str = "",
         filename_override: str = "",
         duplicate_policy: str = "rename",
-        rule_snapshot=None
+        rule_snapshot=None,
+        browser_media=None,
     ) -> DownloadTask:
         """创建并投递新任务"""
         task_id = str(uuid.uuid4())[:8]
@@ -218,7 +219,8 @@ class TaskManager:
             outputDirOverride=output_dir_override or "",
             filenameOverride=filename_override or "",
             duplicatePolicy=duplicate_policy or "rename",
-            ruleSnapshot=rule_snapshot
+            ruleSnapshot=rule_snapshot,
+            browserMedia=browser_media,
         )
 
         self.tasks[task_id] = task
@@ -429,7 +431,7 @@ class TaskManager:
             try:
                 site = UrlSniffer.identify_site(task.url)
 
-                if task.download_type == DownloadType.COVER and task.thumbnail_url:
+                if task.browser_media or (task.download_type == DownloadType.COVER and task.thumbnail_url):
                     # The selected image is sufficient; unavailable video streams
                     # must not prevent saving an already resolved cover.
                     final_path = await YtDlpEngine.download(task, on_progress, cancel_ev)

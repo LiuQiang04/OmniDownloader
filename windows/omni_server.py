@@ -40,7 +40,7 @@ from engine.engine_override import activate_engine_override, verify_override_or_
 activate_engine_override()
 verify_override_or_rollback()
 
-from core.models import VideoMetadata, DownloadTask, DownloadType, AudioFormat, TaskStatus, QualitySelection
+from core.models import VideoMetadata, DownloadTask, DownloadType, AudioFormat, TaskStatus, QualitySelection, BrowserMediaSource
 from core.config import config
 from core.task_manager import task_manager
 from engine.url_sniffer import UrlSniffer
@@ -1766,6 +1766,7 @@ async def rollback_engine_updates(request: Request):
 
 class BrowserAssistRequest(BaseModel):
     url: str
+    native: bool = False
 
 
 # === Omni Download Rules 自定义规则系统 API ===
@@ -2217,8 +2218,33 @@ async def clear_rule_dedup_index(request: Request):
 async def open_assist(req: BrowserAssistRequest, request: Request):
     require_local_session_action(request)
     from engine.browser_assist import browser_assist
+    from engine.web_video import http_url
+    url = http_url(UrlSniffer.extract_url(req.url) or req.url.strip())
+    if url and UrlSniffer.identify_site(url) == '网络视频':
+        if req.native:
+            return {'nativeUrl': url}
+        raise HTTPException(400, '[BROWSER_ASSIST_REQUIRED] 普通网页的浏览器辅助提取可在 Windows 客户端使用。')
     try: return await asyncio.to_thread(browser_assist.open, req.url)
     except (RuntimeError, ValueError) as exc: raise HTTPException(400, str(exc))
+
+
+class BrowserMediaDownloadRequest(BrowserMediaSource):
+    url: str = Field(max_length=8192)
+    title: str = Field(max_length=240)
+
+
+@app.post('/api/browser-assist/download')
+async def download_browser_media(req: BrowserMediaDownloadRequest, request: Request):
+    require_local_session_action(request)
+    from engine.web_video import http_url, source_kind
+    url, referer = http_url(req.url), http_url(req.referer)
+    if not url or not source_kind(url, req.content_type) or (req.referer and not referer):
+        raise HTTPException(400, '[NO_MEDIA] 浏览器返回的来源不是可识别的 HTTP(S) 视频。')
+    task = await task_manager.add_task(
+        url=url, title=req.title or '网页视频', download_type=DownloadType.VIDEO_WITH_AUDIO,
+        client_source='winui', browser_media=BrowserMediaSource(contentType=req.content_type, referer=referer),
+    )
+    return {'id': task.id}
 
 
 @app.get('/api/browser-assist/candidates')

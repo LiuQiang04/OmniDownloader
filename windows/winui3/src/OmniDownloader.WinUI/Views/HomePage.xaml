@@ -180,6 +180,9 @@
                         <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" Margin="0,0,0,10">
                             <Button locui:Localized.Content="重试" Command="{x:Bind Vm.AnalyzeOrCancelCommand}" />
                             <Button locui:Localized.Content="查看详情" Command="{x:Bind Vm.ShowAnalyzeErrorDetailCommand}" />
+                            <Button locui:Localized.Content="打开辅助浏览器"
+                                    Command="{x:Bind Vm.OpenBrowserAssistCommand}"
+                                    Visibility="{x:Bind IsBrowserAssistError(Vm.AnalyzeErrorAction), Mode=OneWay}" />
                             <Button
                                 locui:Localized.Content="前往修复设置"
                                 Command="{x:Bind Vm.GoErrorFixSettingsCommand}"

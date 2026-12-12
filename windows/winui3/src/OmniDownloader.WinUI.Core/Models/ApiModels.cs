@@ -1178,6 +1178,9 @@ public sealed class BrowserAssistCandidate
 
     [JsonPropertyName("sourcePage")]
     public string SourcePage { get; set; } = string.Empty;
+
+    public string ContentType { get; set; } = string.Empty;
+    public string Referer { get; set; } = string.Empty;
 }
 
 /// <summary>

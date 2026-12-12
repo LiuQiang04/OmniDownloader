@@ -320,10 +320,13 @@ public sealed class OmniApiClient : IDisposable
     // === 浏览器辅助捕获 ===
 
     public Task<JsonElement> OpenBrowserAssistAsync(string url, CancellationToken ct = default) =>
-        SendJsonAsync<JsonElement>(HttpMethod.Post, "/api/browser-assist/open", new { url }, ct);
+        SendJsonAsync<JsonElement>(HttpMethod.Post, "/api/browser-assist/open", new { url, native = true }, ct);
 
     public Task<List<BrowserAssistCandidate>> GetBrowserAssistCandidatesAsync(CancellationToken ct = default) =>
         GetJsonAsync<List<BrowserAssistCandidate>>("/api/browser-assist/candidates", ct);
+
+    public Task<JsonElement> DownloadBrowserMediaAsync(string url, string title, string contentType, string referer, CancellationToken ct = default) =>
+        SendJsonAsync<JsonElement>(HttpMethod.Post, "/api/browser-assist/download", new { url, title, contentType, referer }, ct);
 
     public Task<ImagePost> CaptureBrowserAssistImagesAsync(CancellationToken ct = default) =>
         SendJsonAsync<ImagePost>(HttpMethod.Post, "/api/browser-assist/images", null, ct);

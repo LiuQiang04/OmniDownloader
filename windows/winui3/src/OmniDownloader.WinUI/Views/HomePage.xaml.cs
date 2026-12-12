@@ -181,6 +181,9 @@ public sealed partial class HomePage : Page
     public Visibility IsActionableSettingsError(string action) =>
         action is "accounts" or "network" ? Visibility.Visible : Visibility.Collapsed;
 
+    public Visibility IsBrowserAssistError(string action) =>
+        action == "browser" ? Visibility.Visible : Visibility.Collapsed;
+
     public bool HasSelectedImages(int count) => count > 0;
 
     private void UrlInputBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)

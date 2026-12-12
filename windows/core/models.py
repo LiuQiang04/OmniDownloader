@@ -99,6 +99,11 @@ class TaskStatus(str, Enum):
     CANCELLED = "CANCELLED"      # 已取消
 
 
+class BrowserMediaSource(BaseModel):
+    content_type: str = Field(max_length=128, alias='contentType')
+    referer: str = Field('', max_length=8192)
+
+
 class DownloadTask(BaseModel):
     """单个下载任务实体"""
     id: str
@@ -114,6 +119,7 @@ class DownloadTask(BaseModel):
     quality_selection: Optional[QualitySelection] = Field(None, alias="qualitySelection")
     selected_video_format_id: str = Field("", alias="selectedVideoFormatId")
     media_id: str = Field("", alias="mediaId")
+    browser_media: Optional[BrowserMediaSource] = Field(None, alias='browserMedia')
     error_code: str = Field("", alias="errorCode")
     audio_format: AudioFormat = Field(AudioFormat.MP3, alias="audioFormat")
     status: TaskStatus = TaskStatus.PENDING

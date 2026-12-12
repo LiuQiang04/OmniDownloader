@@ -58,7 +58,7 @@
                     Click="CaptureVideoBtn_Click">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <locui:SemanticPlayPauseIcon IconSize="14" />
-                        <TextBlock locui:Localized.Text="读取已播放视频" />
+                        <TextBlock locui:Localized.Text="读取页面视频" />
                     </StackPanel>
                 </Button>
 
@@ -76,7 +76,7 @@
             Grid.Row="1"
             IsOpen="True"
             Severity="Informational"
-            locui:Localized.Message="请在下方网页完成登录后播放目标视频或浏览图文内容，再点击右上角读取按钮导入下载（仅限非加密直链媒体）。" />
+            locui:Localized.Message="页面加载后可直接点「读取页面视频」。若未找到，再播放目标视频并重试。" />
 
         <WebView2 x:Name="AssistWebView" Grid.Row="2" />
     </Grid>

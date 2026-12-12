@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import threading
 import time
-from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qs, quote, unquote_plus, urlencode, urlsplit, urlunsplit
 import yt_dlp
 from engine.subprocess_util import install_yt_dlp_no_window_guard
 
@@ -109,11 +109,53 @@ class YtDlpEngine:
         return opts
 
     @staticmethod
-    def _identity(raw):
+    def _identity(raw, site):
         parts = urlsplit(raw)
+        if site == '网络视频':
+            # Keep signed parameters byte-for-byte, including order and escapes.
+            params = parts.query.split('&')
+            for index in range(len(params) - 1, -1, -1):
+                name, separator, value = params[index].partition('=')
+                if name == 'omni_media' and separator:
+                    del params[index]
+                    return parts._replace(query='&'.join(params)).geturl(), unquote_plus(value)
+            return raw, ''
         query = parse_qs(parts.query, keep_blank_values=True)
         media = query.pop('omni_media', [''])[0]
         return urlunsplit(parts._replace(query=urlencode(query, doseq=True))), media
+
+    @staticmethod
+    def _resolve_web(url, ydl):
+        from engine.service_features import has_video
+        from engine.web_video import extract_page
+        from yt_dlp.networking.exceptions import RequestError
+
+        generic = None
+        try:
+            info = ydl.extract_info(url, download=False)
+        except yt_dlp.utils.DownloadError as error:
+            if not any(reason in str(error).lower() for reason in (
+                'unsupported url', 'no video formats found', 'no video could be found', 'no formats found',
+            )):
+                raise
+        else:
+            entries = (info or {}).get('entries') or [info]
+            videos = [entry for entry in entries if entry and any(has_video(f) for f in entry.get('formats') or [])]
+            if videos:
+                # Generic HTML guesses sometimes ignore <base> or accept an
+                # unverified data-src. Prefer structured sources when found.
+                if any(entry.get('extractor_key') not in ('Generic', 'HTML5MediaEmbed') or entry.get('direct')
+                       or any(f.get('manifest_url') or f.get('width') or f.get('height') for f in entry['formats'])
+                       for entry in videos):
+                    return info
+                generic = info
+        try:
+            confirmed = extract_page(ydl, url)
+        except RequestError:
+            confirmed = None
+        if not confirmed and not generic:
+            raise RuntimeError('[BROWSER_ASSIST_REQUIRED] 未从网页找到可下载的视频源。可打开辅助浏览器，点击「读取页面视频」。')
+        return confirmed or generic
 
     @classmethod
     def _key(cls, raw, site):
@@ -126,9 +168,11 @@ class YtDlpEngine:
         with cls._lock: cached = cls._cache.get(key)
         if cached and time.monotonic() - cached[0] < 600:
             return copy.deepcopy(cached[1])
-        url, media = cls._identity(raw)
+        url, media = cls._identity(raw, site)
         try:
-            if site == 'Pinterest':
+            if site == '网络视频':
+                info = cls._resolve_web(url, ydl)
+            elif site == 'Pinterest':
                 from engine.media_resolver import resolve_site_video
                 info = resolve_site_video(url, site, ydl.params.get('cookiefile'), ydl.params.get('proxy', ''))
             else: info = ydl.extract_info(url, download=False)
@@ -171,7 +215,11 @@ class YtDlpEngine:
                 if not entries: return cls._metadata(info, raw_url, site_name)
                 children = []
                 for entry in entries[:100] if site_name == '网络视频' else entries[:200]:
-                    if site_name in ('X (Twitter)', '微博', '网络视频'):
+                    if site_name == '网络视频':
+                        parts = urlsplit(raw_url)
+                        selector = 'omni_media=' + quote(str(entry['id']), safe='')
+                        child = parts._replace(query='&'.join(filter(None, (parts.query, selector)))).geturl()
+                    elif site_name in ('X (Twitter)', '微博'):
                         parts = urlsplit(raw_url)
                         query = parse_qs(parts.query); query['omni_media'] = [str(entry['id'])]
                         child = urlunsplit(parts._replace(query=urlencode(query, doseq=True)))
@@ -214,7 +262,8 @@ class YtDlpEngine:
     def signature(task):
         intent = task.quality_selection.model_dump(by_alias=True) if task.quality_selection else {}
         cover = f'|{task.thumbnail_url}' if task.download_type == DownloadType.COVER else ''
-        return hashlib.sha256(f'{task.url}|{task.selected_resolution}|{task.selected_video_format_id}|{task.download_type}|{intent}{cover}'.encode()).hexdigest()
+        browser = f'|{task.browser_media.model_dump_json()}' if task.browser_media else ''
+        return hashlib.sha256(f'{task.url}|{task.selected_resolution}|{task.selected_video_format_id}|{task.download_type}|{intent}{cover}{browser}'.encode()).hexdigest()
 
     @classmethod
     def has_ready(cls, task):
@@ -290,11 +339,21 @@ class YtDlpEngine:
                 if data.get('status') == 'finished' and path: final_paths.append(Path(path))
             opts.update(progress_hooks=[hook], postprocessor_hooks=[post_hook])
             selected, expected_duration, require_audio = None, 0, False
-            with sessions.cookie_file(site) as cookie:
+            if site == '网络视频':
+                opts.update(noplaylist=False, playlistend=100)
+            with sessions.cookie_file('' if task.browser_media else site) as cookie:
                 if cookie: opts['cookiefile'] = cookie
                 with yt_dlp.YoutubeDL(opts) as ydl:
-                    info = cls._resolve(task.url, site, ydl)
-                    if info.get('entries'): raise RuntimeError('[MEDIA_ID_MISMATCH] 请先选择具体子媒体')
+                    if task.browser_media:
+                        from engine.web_video import read_source
+                        info = read_source(ydl, task.url, task.browser_media.content_type, task.browser_media.referer)
+                        if not info:
+                            raise RuntimeError('[MEDIA_UNCONFIRMED] 播放源已不可下载，请在浏览器中重新播放并提取。')
+                        info['title'] = task.title
+                    else:
+                        info = cls._resolve(task.url, site, ydl)
+                    if info.get('entries') or (task.media_id.startswith('web-') and task.media_id != info.get('id')):
+                        raise RuntimeError('[MEDIA_ID_MISMATCH] 原网页视频已不可定位，请重新解析后选择。')
                     formats = info.get('formats') or []
                     expected_duration = info.get('duration') or 0
                     if not intent:

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.Web.WebView2.Core;
 using OmniDownloader.WinUI.Core.Models;
 using OmniDownloader.WinUI.Helpers;
 using OmniDownloader.WinUI.Services;
@@ -21,7 +22,9 @@ public sealed partial class BrowserAssistWindow : Window
     private string _initialUrl;
     private bool _isClosed;
     private bool? _isNarrowToolbar;
-    private Microsoft.Web.WebView2.Core.CoreWebView2? _boundCore;
+    private CoreWebView2? _boundCore;
+    private readonly Dictionary<string, BrowserAssistCandidate> _networkMedia = new(StringComparer.Ordinal);
+    private bool _readingVideo;
 
     public BrowserAssistWindow(AppServices services, string initialUrl)
     {
@@ -111,7 +114,13 @@ public sealed partial class BrowserAssistWindow : Window
         AssistWebView.NavigationCompleted -= AssistWebView_NavigationCompleted;
         if (_boundCore is { } core)
         {
-            try { core.DownloadStarting -= Core_DownloadStarting; } catch { }
+            try
+            {
+                core.DownloadStarting -= Core_DownloadStarting;
+                core.NavigationStarting -= Core_NavigationStarting;
+                core.WebResourceResponseReceived -= Core_WebResourceResponseReceived;
+            }
+            catch { }
             _boundCore = null;
         }
         try { AssistWebView.Close(); } catch { }
@@ -144,6 +153,48 @@ public sealed partial class BrowserAssistWindow : Window
         }
     }
 
+    private void Core_NavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
+    {
+        _networkMedia.Clear();
+        if (!IsHttpUrl(args.Uri)) args.Cancel = true;
+    }
+
+    private static bool IsHttpUrl(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+        uri.Scheme is "http" or "https" && string.IsNullOrEmpty(uri.UserInfo);
+
+    private void Core_WebResourceResponseReceived(CoreWebView2 sender, CoreWebView2WebResourceResponseReceivedEventArgs args)
+    {
+        if (_isClosed || !IsHttpUrl(sender.Source) || args.Response.StatusCode is not (200 or 206)) return;
+        var url = args.Request.Uri;
+        if (!IsHttpUrl(url) || url.Length > 8192 || _networkMedia.ContainsKey(url) || _networkMedia.Count >= 30) return;
+        var responseHeaders = args.Response.Headers;
+        if (!responseHeaders.Contains("Content-Type")) return;
+        var contentType = responseHeaders.GetHeader("Content-Type").Split(';', 2)[0].Trim().ToLowerInvariant();
+        var path = new Uri(url).AbsolutePath;
+        var manifest = contentType is "application/vnd.apple.mpegurl" or "application/x-mpegurl"
+            or "audio/mpegurl" or "audio/x-mpegurl" or "application/dash+xml";
+        if (!manifest && (contentType is "application/octet-stream" or "text/plain"))
+        {
+            if (path.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase)) contentType = "application/vnd.apple.mpegurl";
+            else if (path.EndsWith(".mpd", StringComparison.OrdinalIgnoreCase)) contentType = "application/dash+xml";
+            manifest = contentType is "application/vnd.apple.mpegurl" or "application/dash+xml";
+        }
+        var requestHeaders = args.Request.Headers;
+        var videoFile = (contentType is "video/mp4" or "video/webm" or "video/quicktime" or "video/ogg")
+            && requestHeaders.Contains("Sec-Fetch-Dest") && requestHeaders.GetHeader("Sec-Fetch-Dest") == "video";
+        if (!manifest && !videoFile) return;
+        var referer = requestHeaders.Contains("Referer") ? requestHeaders.GetHeader("Referer") : string.Empty;
+        _networkMedia[url] = new BrowserAssistCandidate
+        {
+            Url = url,
+            ContentType = contentType,
+            Referer = IsHttpUrl(referer) ? referer : string.Empty,
+            SourcePage = sender.Source,
+            Title = sender.DocumentTitle
+        };
+    }
+
     private void AssistWebView_NavigationCompleted(WebView2 sender, Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs args)
     {
         if (!_isClosed)
@@ -172,6 +223,8 @@ public sealed partial class BrowserAssistWindow : Window
             if (_isClosed || AssistWebView.CoreWebView2 is null) return;
             _boundCore = AssistWebView.CoreWebView2;
             _boundCore.DownloadStarting += Core_DownloadStarting;
+            _boundCore.NavigationStarting += Core_NavigationStarting;
+            _boundCore.WebResourceResponseReceived += Core_WebResourceResponseReceived;
             AssistWebView.NavigationCompleted += AssistWebView_NavigationCompleted;
             AssistWebView.Source = new Uri(_initialUrl);
         }
@@ -209,45 +262,132 @@ public sealed partial class BrowserAssistWindow : Window
 
     private async void CaptureVideoBtn_Click(object sender, RoutedEventArgs e)
     {
+        if (_readingVideo || _boundCore is not { } core) return;
+        _readingVideo = true;
         try
         {
+            var sourcePage = core.Source;
             const string js = """
-                JSON.stringify(
-                  Array.from(document.querySelectorAll('video'))
-                    .filter(v => v.played.length > 0 && v.currentSrc && /^https?:/i.test(v.currentSrc))
-                    .map(v => ({
-                      url: v.currentSrc,
-                      width: v.videoWidth || 0,
-                      height: v.videoHeight || 0,
-                      duration: Number.isFinite(v.duration) ? v.duration : 0,
-                      title: document.title || ''
-                    }))
-                )
+                (() => {
+                  const videos = Array.from(document.querySelectorAll('video'));
+                  const candidates = [];
+                  function add(raw, type, title, video) {
+                    if (typeof raw !== 'string' || !raw.trim() || candidates.length >= 30) return false;
+                    let url;
+                    try { url = new URL(raw, document.baseURI); } catch { return false; }
+                    if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.href.length > 8192) return false;
+                    url.hash = '';
+                    const ext = url.pathname.split('.').pop().toLowerCase();
+                    const mime = String(type || '').split(';')[0].trim().toLowerCase();
+                    const types = {m3u8:'application/vnd.apple.mpegurl', mpd:'application/dash+xml',
+                                   mp4:'video/mp4', webm:'video/webm', mov:'video/quicktime', ogv:'video/ogg'};
+                    let content = Object.hasOwn(types, ext) ? types[ext] : '';
+                    if (mime === 'hls') content = types.m3u8;
+                    else if (mime === 'dash') content = types.mpd;
+                    else if (Object.values(types).includes(mime) || mime === 'application/x-mpegurl') content = mime;
+                    if (!content && !video?.played.length) return false;
+                    candidates.push({url: url.href, ContentType: content, title: (title || document.title).slice(0,200),
+                                     width: video?.videoWidth || 0, height: video?.videoHeight || 0});
+                    return true;
+                  }
+                  for (const v of videos) {
+                    add(v.currentSrc, v.type, '', v);
+                    for (const node of [v, ...v.querySelectorAll('source')]) {
+                      add(node.getAttribute('src') || node.dataset.src || node.dataset.videoSrc,
+                          node.getAttribute('type'), '', v);
+                    }
+                  }
+                  for (const node of document.querySelectorAll('[data-config]')) {
+                    const raw = node.dataset.config;
+                    if (!raw || raw.length > 131072) continue;
+                    let cfg;
+                    try { cfg = JSON.parse(raw); } catch { continue; }
+                    if (!cfg || cfg.drm) continue;
+                    for (const source of [cfg.video, cfg.video_h265]) {
+                      if (source && !source.drm && add(source.url, source.type, node.dataset.video_title)) break;
+                    }
+                  }
+                  return JSON.stringify({protected: videos.some(v => v.mediaKeys), candidates});
+                })()
                 """;
-
             var rawJson = await AssistWebView.ExecuteScriptAsync(js);
-            var innerJson = JsonSerializer.Deserialize<string>(rawJson) ?? "[]";
-            var items = JsonSerializer.Deserialize<List<BrowserAssistCandidate>>(innerJson) ?? new();
-
+            if (_isClosed || sourcePage != core.Source) return;
+            var innerJson = JsonSerializer.Deserialize<string>(rawJson);
+            using var capture = JsonDocument.Parse(innerJson ?? "{}");
+            var payload = capture.RootElement;
+            var items = new List<BrowserAssistCandidate>();
+            if (!payload.TryGetProperty("protected", out var protection) || !protection.GetBoolean())
+            {
+                var domItems = payload.TryGetProperty("candidates", out var nodes)
+                    ? nodes.Deserialize<List<BrowserAssistCandidate>>() ?? new() : new();
+                foreach (var item in domItems.Where(item => item.Url.Length <= 8192 && IsHttpUrl(item.Url)))
+                {
+                    var url = item.Url.Split('#', 2)[0];
+                    item.Referer = string.Empty;
+                    if (_networkMedia.TryGetValue(url, out var network) && network.SourcePage == sourcePage)
+                    {
+                        item.ContentType = network.ContentType;
+                        item.Referer = network.Referer;
+                    }
+                    else if (IsHttpUrl(sourcePage))
+                    {
+                        var page = new Uri(sourcePage);
+                        var media = new Uri(url);
+                        if (page.Scheme != "https" || media.Scheme == "https")
+                            item.Referer = page.GetLeftPart(UriPartial.Authority) == media.GetLeftPart(UriPartial.Authority)
+                                ? sourcePage.Split('#', 2)[0] : page.GetLeftPart(UriPartial.Authority) + "/";
+                    }
+                    items.Add(item);
+                }
+                items.AddRange(_networkMedia.Values.Where(item => item.SourcePage == sourcePage));
+                items = items.DistinctBy(item => item.Url.Split('#', 2)[0]).ToList();
+            }
             if (items.Count == 0)
             {
                 AssistStatusBar.Severity = InfoBarSeverity.Warning;
-                AssistStatusBar.Message = _services.Loc.T("尚未发现可保存的已播放 HTTP/HTTPS 视频源；blob/MSE 流或未开始播放的视频不适用。");
+                AssistStatusBar.Message = _services.Loc.T("尚未发现可下载的视频源，请播放目标视频后重试。");
                 return;
             }
 
-            var candidate = items[0];
-            candidate.SourcePage = AssistWebView.Source?.ToString() ?? string.Empty;
+            var candidate = items.Count == 1 ? items[0] : await SelectVideoAsync(items);
+            if (_isClosed || sourcePage != core.Source || candidate is null) return;
             AssistStatusBar.Severity = InfoBarSeverity.Success;
             AssistStatusBar.Message = _services.Loc.T("已读取播放源，请在主窗口确认加入下载队列。");
-
             await _services.MainVm.HomeVm.ConfirmAndDownloadAssistVideoAsync(candidate);
         }
         catch (Exception ex)
         {
+            if (_isClosed) return;
             AssistStatusBar.Severity = InfoBarSeverity.Error;
-            AssistStatusBar.Message = _services.Loc.T("读取已播放媒体失败: %s", ex.Message);
+            AssistStatusBar.Message = _services.Loc.T("读取页面视频失败: %s", ex.Message);
         }
+        finally
+        {
+            _readingVideo = false;
+        }
+    }
+
+    private async Task<BrowserAssistCandidate?> SelectVideoAsync(List<BrowserAssistCandidate> items)
+    {
+        var choices = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var item in items)
+        {
+            var address = new Uri(item.Url);
+            var file = Path.GetFileName(address.AbsolutePath);
+            var kind = item.ContentType.Contains("mpegurl") ? "HLS" : item.ContentType.Contains("dash+xml") ? "DASH" : "HTTP";
+            choices.Items.Add($"{choices.Items.Count + 1}. {kind} · {address.Host}/{file}");
+        }
+        choices.SelectedIndex = 0;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = RootGrid.XamlRoot,
+            Title = _services.Loc.T("保存网页视频"),
+            Content = choices,
+            PrimaryButtonText = _services.Loc.T("确定"),
+            CloseButtonText = _services.Loc.T("取消"),
+            DefaultButton = ContentDialogButton.Primary
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary ? items[choices.SelectedIndex] : null;
     }
 
     private async void CaptureImagesBtn_Click(object sender, RoutedEventArgs e)

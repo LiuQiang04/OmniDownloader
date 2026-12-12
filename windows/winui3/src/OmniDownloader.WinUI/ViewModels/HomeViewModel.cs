@@ -567,7 +567,13 @@ public sealed partial class HomeViewModel : ObservableObject
         LastErrorRaw = raw;
         var lower = raw.ToLowerInvariant();
 
-        if (lower.Contains("login") || lower.Contains("登录") || lower.Contains("cookie") ||
+        if (ex is OmniApiException { ErrorCode: "BROWSER_ASSIST_REQUIRED" })
+        {
+            AnalyzeErrorTitle = _services.Loc.T("浏览器辅助提取");
+            AnalyzeErrorHint = raw;
+            AnalyzeErrorAction = "browser";
+        }
+        else if (lower.Contains("login") || lower.Contains("登录") || lower.Contains("cookie") ||
             lower.Contains("sessdata") || lower.Contains("auth") || lower.Contains("验证") ||
             lower.Contains("captcha") || lower.Contains("challenge"))
         {
@@ -705,7 +711,12 @@ public sealed partial class HomeViewModel : ObservableObject
         var url = InputUrl.Trim();
         try
         {
-            await _services.ApiClient.OpenBrowserAssistAsync(url);
+            var result = await _services.ApiClient.OpenBrowserAssistAsync(url);
+            if (result.TryGetProperty("nativeUrl", out var nativeUrl) && nativeUrl.GetString() is { } address)
+            {
+                BuiltInBrowserAssistRequested?.Invoke(this, address);
+                return;
+            }
             _main.Notify("请在新窗口完成验证并播放目标内容，再返回读取媒体", InfoBarSeverity.Informational);
         }
         catch (OmniApiException ex) when (ex.ErrorCode == "BROWSER_ASSIST_REQUIRED" || ex.Message.Contains("BROWSER_ASSIST_REQUIRED"))
@@ -741,25 +752,33 @@ public sealed partial class HomeViewModel : ObservableObject
     public async Task ConfirmAndDownloadAssistVideoAsync(BrowserAssistCandidate source)
     {
         var host = Uri.TryCreate(source.Url, UriKind.Absolute, out var uri) ? uri.Host : source.Url;
-        var title = string.IsNullOrWhiteSpace(source.Title) ? _services.Loc.T("已播放媒体") : source.Title;
+        var title = string.IsNullOrWhiteSpace(source.Title) ? _services.Loc.T("网页视频") : source.Title;
+        var details = source.Width > 0 && source.Height > 0 ? $"{source.Width}×{source.Height} · {host}" : host;
         var ok = await _services.Dialogs.ConfirmAsync(
-            _services.Loc.T("保存已播放媒体"),
-            $"{title}\n{source.Width}×{source.Height} · {host}",
+            _services.Loc.T("保存网页视频"),
+            $"{title}\n{details}",
             _services.Loc.T("开始下载"),
             _services.Loc.T("取消"));
         if (!ok) return;
 
-        await _services.ApiClient.SubmitDownloadTasksAsync(new[]
+        if (!string.IsNullOrEmpty(source.ContentType))
         {
-            new CreateTaskItem
+            await _services.ApiClient.DownloadBrowserMediaAsync(source.Url, title[..Math.Min(title.Length, 200)], source.ContentType, source.Referer);
+        }
+        else
+        {
+            await _services.ApiClient.SubmitDownloadTasksAsync(new[]
             {
-                Url = source.Url,
-                Title = title,
-                DownloadType = "VIDEO_WITH_AUDIO",
-                SelectedResolution = "best",
-                QualitySelection = new QualitySelection { Mode = "BEST_AVAILABLE" }
-            }
-        });
+                new CreateTaskItem
+                {
+                    Url = source.Url,
+                    Title = title,
+                    DownloadType = "VIDEO_WITH_AUDIO",
+                    SelectedResolution = "best",
+                    QualitySelection = new QualitySelection { Mode = "BEST_AVAILABLE" }
+                }
+            });
+        }
         _main.Notify("已加入下载队列", InfoBarSeverity.Success);
         await _main.RefreshTasksAsync();
         _main.NavigateTo("tasks");
