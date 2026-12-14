@@ -5,16 +5,19 @@ import json
 import re
 import uuid
 from pathlib import Path
+from urllib.parse import urlsplit
 from core.config import CONFIG_FILE
 from core.session_store import protect
 from core.deferred_writer import DeferredSnapshotWriter
 
 
 def links(text):
+    from engine.wechat_channels import share_url
     if len(text) > 100_000:
         raise ValueError('每批链接文本最多 100000 字符')
     found = re.findall(r'https?://(?:(?!https?://)[^\s<>"])+|\bBV[A-Za-z0-9]{10}\b', text, re.I)
-    result = list(dict.fromkeys(value.rstrip("。），！；,;)]}'】”’」』、") for value in found))
+    cleaned = (value.removesuffix('](').rstrip("。），！；,;)]}'】”’」』、") for value in found)
+    result = list(dict.fromkeys(share_url(urlsplit(value)) or value for value in cleaned))
     if not result or len(result) > 100:
         raise ValueError('请添加 1 至 100 条链接')
     return result

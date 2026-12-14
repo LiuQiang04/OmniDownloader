@@ -270,43 +270,6 @@
             </StackPanel>
         </StackPanel>
 
-        <!-- 3. 下载模式 / 封装容器 双栏并排下拉行（最省高度，窄窗自动分行） -->
-        <Grid x:Name="ModePolicyGrid" ColumnSpacing="10" RowSpacing="8">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-
-            <ComboBox
-                x:Name="DownloadTypeCombo"
-                Grid.Row="0"
-                Grid.Column="0"
-                HorizontalAlignment="Stretch"
-                locui:Localized.Header="下载模式"
-                SelectionChanged="DownloadTypeCombo_SelectionChanged">
-                <ComboBoxItem locui:Localized.Content="视频" Tag="VIDEO_WITH_AUDIO" />
-                <ComboBoxItem locui:Localized.Content="纯画面" Tag="VIDEO_ONLY" />
-                <ComboBoxItem locui:Localized.Content="音频" Tag="AUDIO_ONLY" />
-                <ComboBoxItem Content="GIF" Tag="GIF" />
-            </ComboBox>
-
-            <ComboBox
-                x:Name="ContainerCombo"
-                Grid.Row="0"
-                Grid.Column="1"
-                HorizontalAlignment="Stretch"
-                locui:Localized.Header="封装容器">
-                <ComboBoxItem locui:Localized.Content="MP4 容器" Tag="mp4" />
-                <ComboBoxItem locui:Localized.Content="自动容器" Tag="auto" />
-                <ComboBoxItem locui:Localized.Content="MKV 容器" Tag="mkv" />
-                <ComboBoxItem locui:Localized.Content="WebM 容器" Tag="webm" />
-            </ComboBox>
-        </Grid>
-
         <!-- 4. 视频流选项与多列规格方格卡片 -->
         <StackPanel x:Name="VideoOptionsPanel" Spacing="8">
             <TextBlock
@@ -316,7 +279,7 @@
                 TextWrapping="WrapWholeWords" />
 
             <StackPanel x:Name="FormatListPanel" Spacing="6">
-                <TextBlock locui:Localized.Text="可选视频流（点击选择清晰度、格式与体积）" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock locui:Localized.Text="选择分辨率" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <controls:WrapPanel x:Name="VideoFormatGrid" HorizontalSpacing="8" VerticalSpacing="8" />
             </StackPanel>
         </StackPanel>

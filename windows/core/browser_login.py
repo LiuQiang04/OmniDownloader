@@ -16,7 +16,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from core.session_store import DOMAINS, file_lock, sessions
+from core.session_store import DOMAINS, YUANBAO_ACCOUNT, file_lock, sessions
 
 LOGIN_URLS = {
     'YouTube': 'https://www.youtube.com/', 'X (Twitter)': 'https://x.com/i/flow/login',
@@ -25,7 +25,7 @@ LOGIN_URLS = {
     '哔哩哔哩': 'https://passport.bilibili.com/login',
     'Instagram': 'https://www.instagram.com/', 'Facebook': 'https://www.facebook.com/',
     'TikTok': 'https://www.tiktok.com/', '快手': 'https://www.kuaishou.com/',
-    '微博': 'https://weibo.com/'}
+    '微博': 'https://weibo.com/', YUANBAO_ACCOUNT: 'https://yuanbao.tencent.com/'}
 AUTH_NAMES = {
     'YouTube': {'SAPISID', '__Secure-1PAPISID', '__Secure-3PAPISID'},
     'X (Twitter)': {'auth_token'}, '小红书': {'web_session'}, 'Pixiv': {'PHPSESSID'},
@@ -623,6 +623,15 @@ class NormalEdge:
             time.sleep(.12)
         raise RuntimeError('[CLOSE_BROWSER_REQUIRED] 请手动关闭 OmniDownloader 的登录窗口后再点保存，未强制结束浏览器') from None
 
+    def verify_yuanbao(self, stop):
+        # The interactive window stays free of automation. On explicit save,
+        # check exactly the persisted profile that subsequent requests will use.
+        from engine.yuanbao import request_in_edge
+        self.close()
+        if stop.is_set(): raise RuntimeError('[CANCELLED] 登录保存已取消')
+        _wait_profile_released(self.profile, timeout=2.5)
+        request_in_edge(self.profile, self.proxy, leased=True)
+
     def read_cookies(self, stop):
         self.close()
         if stop.is_set(): raise RuntimeError('[CANCELLED] 登录保存已取消')
@@ -679,8 +688,24 @@ class LoginJob:
                         continue
                     try:
                         self.update(phase='CAPTURING', errorCode='', errorMessage='')
+                        if self.platform == YUANBAO_ACCOUNT:
+                            browser.verify_yuanbao(self.stop)
+                            if self.stop.is_set(): raise RuntimeError('[CANCELLED] 登录保存已取消')
+                            state = self.manager.store.save_yuanbao_profile(self.generation)
+                            self.generation = state['generation']
+                            self.update(phase='CAPTURED', capturedAt=int(time.time()*1000))
+                            self.capture.clear()
+                            self.stop.set()
+                            break
                         cookies = browser.read_cookies(self.stop)
                     except RuntimeError as exc:
+                        if self.platform == YUANBAO_ACCOUNT and str(exc).startswith('[YUANBAO_SIGN_IN]'):
+                            self.capture.clear()
+                            browser.reopen()
+                            self.update(phase='WAITING_LOGIN', errorCode='YUANBAO_SIGN_IN', errorMessage=str(exc))
+                            self.error = exc
+                            self.finished.set()
+                            continue
                         if str(exc).startswith('[CLOSE_BROWSER_REQUIRED]'):
                             self.update(phase='WAITING_LOGIN', errorCode='CLOSE_BROWSER_REQUIRED', errorMessage=str(exc))
                             self.error = exc; self.capture.clear(); self.finished.set()
@@ -776,7 +801,8 @@ class BrowserLogin:
                     return dict(job.status(), session=state, alreadySaved=True)
                 raise ValueError('[BROWSER_CLOSED] 请先打开登录窗口')
             job.error = None; job.finished.clear(); job.capture.set()
-        if not job.finished.wait(45): raise RuntimeError('[CAPTURE_TIMEOUT] 保存尚未完成，请稍后检查状态')
+        if not job.finished.wait(70 if platform == YUANBAO_ACCOUNT else 45):
+            raise RuntimeError('[CAPTURE_TIMEOUT] 保存尚未完成，请稍后检查状态')
         if job.error: raise job.error
         if not job.status()['capturedAt']: raise ValueError('[LOGIN_REQUIRED] 尚未取得有效的平台会话')
         return dict(job.status(), session=self.store.status(platform))

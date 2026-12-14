@@ -159,7 +159,9 @@ export function initSettings() {
     button.disabled = true;
     try {
       const result = await post(`/api/sessions/${encodeURIComponent($('session-platform').value)}/capture`);
-      toast(t('已保存 %d 项 Cookie 并关闭登录窗口；请重新解析验证账号', result.cookieCount));
+      toast(result.platform === '微信视频号（腾讯元宝）'
+        ? t('已确认元宝登录状态并保存会话，请重新解析视频号链接。')
+        : t('已保存 %d 项 Cookie 并关闭登录窗口；请重新解析验证账号', result.cookieCount));
       await loadSessionPolicy();
       await pollBrowserLogin();
     } catch (e) { toast(e.message, 'error'); }
@@ -296,7 +298,7 @@ async function loadSessionPolicy() {
     pill.textContent = t('已停用（保留原凭证）');
     pill.className = 'omni-pill';
   } else if (st === 'IMPORTED') {
-    pill.textContent = t('已保存（未验证账号）');
+    pill.textContent = info.browserProfile ? t('已保存 Edge 会话') : t('已保存（未验证账号）');
     pill.className = 'omni-pill omni-pill--success';
   } else if (['NEEDS_AUTH', 'EXPIRED', 'CORRUPT'].includes(st)) {
     pill.textContent = t('需重新验证');
@@ -339,7 +341,9 @@ async function pollBrowserLogin() {
       WAITING_LOGIN: t('请在普通 Edge 窗口中手动登录；此阶段不启用自动化。Google 登录后返回目标平台，再点击「保存会话并关闭」。'),
       AWAITING_CAPTURE: t('登录窗口已关闭，仍可点击「保存会话并关闭」读取已保存的浏览器会话。'),
       CAPTURING: t('正在正常关闭专用登录窗口并保存会话，请勿同时重开。若浏览器提示确认，请先处理提示。'),
-      CAPTURED: t('已保存目标平台 Cookie（%d 项），登录窗口已关闭；未验证账号权益，请重新解析。', result.cookieCount),
+      CAPTURED: platform === '微信视频号（腾讯元宝）'
+        ? t('已确认元宝登录状态并保存会话，请重新解析视频号链接。')
+        : t('已保存目标平台 Cookie（%d 项），登录窗口已关闭；未验证账号权益，请重新解析。', result.cookieCount),
       CLOSED: t('登录窗口已关闭。可以重新打开继续登录，或导入 Cookie 文件。'),
       ERROR: result.errorMessage || t('登录捕获未完成（%s），原有凭据已保留。请关闭旧登录窗口后重试。', result.errorCode || 'CAPTURE_FAILED'),
     };

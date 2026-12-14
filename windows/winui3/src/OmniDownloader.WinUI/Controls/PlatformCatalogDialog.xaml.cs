@@ -24,7 +24,7 @@ public sealed class FeaturedPlatformChip
 }
 
 /// <summary>
-/// 统一支持平台目录弹窗：集成 22 大深度适配平台彩色标识 + yt-dlp 全量站点解析器实时检索
+/// 展示深度适配平台，支持实时检索 yt-dlp 站点解析器
 /// </summary>
 public sealed partial class PlatformCatalogDialog : ContentDialog
 {
@@ -35,6 +35,7 @@ public sealed partial class PlatformCatalogDialog : ContentDialog
         new("快手", "kuaishou", Color.FromArgb(255, 255, 80, 0)),
         new("小红书", "xiaohongshu xhs", Color.FromArgb(255, 255, 36, 66)),
         new("微博", "weibo", Color.FromArgb(255, 227, 75, 83)),
+        new("微信视频号", "wechat channels weixin sph 腾讯元宝", Color.FromArgb(255, 7, 193, 96)),
         new("YouTube", "youtube", Color.FromArgb(255, 255, 0, 0)),
         new("西瓜视频", "ixigua xigua", Color.FromArgb(255, 59, 91, 219)),
         new("TikTok", "tiktok", Color.FromArgb(255, 0, 194, 214)),

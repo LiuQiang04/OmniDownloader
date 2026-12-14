@@ -159,12 +159,22 @@ public sealed partial class SettingsPage : Page
                  or nameof(SettingsViewModel.GpuPreferredVendor)
                  or nameof(SettingsViewModel.SelectedSessionPlatform)
                  or nameof(SettingsViewModel.SessionPlatformOptions)
+                 or nameof(SettingsViewModel.DefaultDownloadType)
+                 or nameof(SettingsViewModel.DefaultContainer)
                  or nameof(SettingsViewModel.MaxConcurrentTasks)
                  or nameof(SettingsViewModel.AutoStartWithWindows)
                  or nameof(SettingsViewModel.IsSelectedPlatformCookieDisabled))
         {
             SyncCombosFromVm();
         }
+    }
+
+    private async void DownloadDefaults_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingControls || Localized.IsRefreshingSelection || !_loadedPanels.Contains("downloads")) return;
+        if (sender is not ComboBox combo || combo.SelectedItem is not ComboBoxItem item || item.Tag is not string value) return;
+        await Vm.SaveDownloadDefaultAsync(combo == DownloadTypeCombo, value);
+        SyncCombosFromVm();
     }
 
     private void SyncCombosFromVm(bool refreshLocalizedSelection = false)
@@ -191,6 +201,11 @@ public sealed partial class SettingsPage : Page
                 if (CloseBehaviorCombo is not null) Localized.RefreshComboSelection(CloseBehaviorCombo);
                 if (GpuVendorCombo is not null && _loadedPanels.Contains("engine")) Localized.RefreshComboSelection(GpuVendorCombo);
                 if (SessionPlatformCombo is not null && _loadedPanels.Contains("accounts")) Localized.RefreshComboSelection(SessionPlatformCombo);
+            }
+            if (_loadedPanels.Contains("downloads"))
+            {
+                if (DownloadTypeCombo is not null) SelectComboByTag(DownloadTypeCombo, Vm.DefaultDownloadType);
+                if (ContainerCombo is not null) SelectComboByTag(ContainerCombo, Vm.DefaultContainer);
             }
             if (ConcurrentNumberBox is not null && _loadedPanels.Contains("downloads")) ConcurrentNumberBox.Value = Vm.MaxConcurrentTasks;
             if (SessionDisableCookieToggle is not null && _loadedPanels.Contains("accounts")) SessionDisableCookieToggle.IsOn = Vm.IsSelectedPlatformCookieDisabled;

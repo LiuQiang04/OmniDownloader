@@ -30,6 +30,9 @@ class UrlSniffer:
         match = URL_REGEX.search(raw_text)
         if match:
             url = match.group(0).strip()
+            # A Markdown [URL](URL) stops just before the second scheme.
+            if match.start() and raw_text[match.start() - 1] == '[':
+                url = url.removesuffix('](')
             # 清理末尾常见的中英文及日文标点或括号
             trailing_chars = ")]}。，！；,?>\"'”’）】」』、"
             while url and url[-1] in trailing_chars:

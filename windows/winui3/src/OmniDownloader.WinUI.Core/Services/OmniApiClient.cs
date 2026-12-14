@@ -164,7 +164,7 @@ public sealed class OmniApiClient : IDisposable
 
     public async Task<(string Kind, VideoMetadata? Video, ImagePost? Images)> AnalyzeMediaAsync(string url, CancellationToken ct = default)
     {
-        var env = await SendJsonAsync<MediaAnalyzeEnvelope>(HttpMethod.Post, "/api/media/analyze", new AnalyzeRequest { Url = url }, ct).ConfigureAwait(false);
+        var env = await SendJsonAsync<MediaAnalyzeEnvelope>(HttpMethod.Post, "/api/media/analyze", new AnalyzeRequest { Url = url, SimpleChoices = true }, ct).ConfigureAwait(false);
         if (string.Equals(env.Kind, "images", StringComparison.OrdinalIgnoreCase))
         {
             var images = JsonSerializer.Deserialize<ImagePost>(env.Data.GetRawText(), JsonOptions);

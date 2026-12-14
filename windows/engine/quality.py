@@ -27,6 +27,31 @@ def height_from_legacy(value):
     return int(m[1]) if m else 0
 
 
+def resolution_choices(metadata, container='mp4'):
+    """Project the extractor's full stream list onto the home screen only."""
+    groups = {}
+    for fmt in metadata.available_video_formats:
+        if fmt.is_audio_only:
+            continue
+        edge = dimension({'width': fmt.width, 'height': fmt.height}) or height_from_legacy(fmt.resolution_label)
+        if not edge and re.fullmatch(r'\d{3,4}', fmt.resolution_label):
+            edge = int(fmt.resolution_label)
+        codec = fmt.vcodec.lower()
+        compatible = (codec.startswith(('vp', 'av01')) if container == 'webm'
+                      else codec.startswith(('avc', 'h264', 'h.264')))
+        rank = (compatible, fmt.ext == container, fmt.fps, fmt.video_bitrate_kbps)
+        if edge not in groups or rank > groups[edge][0]:
+            groups[edge] = (rank, fmt)
+    if len(groups) > 1:
+        groups.pop(0, None)
+    formats = [groups[h][1].model_copy(update={'resolution_label': f'{h}p' if h else '最高源画质'})
+               for h in sorted(groups, reverse=True)]
+    return metadata.model_copy(update={
+        'available_video_formats': formats,
+        'multi_media_list': [resolution_choices(item, container) for item in metadata.multi_media_list],
+    })
+
+
 def choose(formats, intent=None, exact_id=''):
     intent = intent or {}
     candidates = [f for f in formats if f.get('vcodec') != 'none' and (dimension(f) > 0 or f.get('vcodec') or (f.get('url') and f.get('ext') in ('mp4', 'webm', 'mkv', 'mov'))) and not f.get('has_drm')]

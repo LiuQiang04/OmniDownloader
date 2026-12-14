@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 import requests
 import yt_dlp
 
-VERSION = '1.7.65'
+VERSION = '1.7.66'
 
 
 def compatible_login_service(schema):

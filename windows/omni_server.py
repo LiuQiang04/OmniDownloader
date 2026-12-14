@@ -67,7 +67,7 @@ async def lifespan(application):
         await asyncio.to_thread(browser_login.shutdown)
 
 
-app = FastAPI(title="OmniDownloader API", description="全能多媒体下载器 Windows 后端接口", version="1.7.65", lifespan=lifespan)
+app = FastAPI(title="OmniDownloader API", description="全能多媒体下载器 Windows 后端接口", version="1.7.66", lifespan=lifespan)
 
 # 允许跨域以便调试
 app.add_middleware(
@@ -88,6 +88,7 @@ async def safe_http_error(request: Request, exc: HTTPException):
 # === 请求数据模型 ===
 class AnalyzeRequest(BaseModel):
     url: str
+    simple_choices: bool = Field(False, alias="simpleChoices")
 
 
 class CreateTaskItem(BaseModel):
@@ -140,6 +141,8 @@ class QuickDownloadRequest(BaseModel):
 
 
 class UpdateSettingsRequest(BaseModel):
+    default_download_type: Optional[Literal["VIDEO_WITH_AUDIO", "VIDEO_ONLY", "AUDIO_ONLY", "GIF"]] = Field(None, alias="defaultDownloadType")
+    default_container: Optional[Literal["auto", "mp4", "mkv", "webm"]] = Field(None, alias="defaultContainer")
     download_dir: Optional[str] = Field(None, alias="downloadDir")
     follow_default_dir: Optional[bool] = Field(None, alias="followDefaultDir")
     video_download_dir: Optional[str] = Field(None, alias="videoDownloadDir")
@@ -686,6 +689,10 @@ async def analyze_media(req: AnalyzeRequest):
     for index, (kind, parser) in enumerate(parsers):
         try:
             data = await parser(req)
+            if kind == 'video' and req.simple_choices:
+                from engine.quality import resolution_choices
+                data = resolution_choices(data, config.default_container).model_dump(by_alias=True)
+                data.update(defaultDownloadType=config.default_download_type, defaultContainer=config.default_container)
             return {'kind': kind, 'data': data}
         except Exception as error:
             if index and site == '哔哩哔哩' and first_error is not None:
@@ -1360,6 +1367,10 @@ async def update_settings(req: UpdateSettingsRequest, request: Request):
         config.bilibili_cookie = ""
     if req.max_concurrent_tasks is not None:
         config.max_concurrent_tasks = req.max_concurrent_tasks
+    if req.default_download_type is not None:
+        config.default_download_type = req.default_download_type
+    if req.default_container is not None:
+        config.default_container = req.default_container
     if req.gpu_acceleration_enabled is not None:
         config.gpu_acceleration_enabled = bool(req.gpu_acceleration_enabled)
     if req.gpu_preferred_vendor is not None:

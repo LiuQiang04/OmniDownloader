@@ -50,7 +50,7 @@ public sealed class SessionPlatformOption
 }
 
 /// <summary>
-/// 设置页面 ViewModel：管理外观、语言、自定义主题色、连接配置、下载存储、网络代理、中转站、12 平台 Cookie 会话、组件管理与平台目录
+/// 设置页面 ViewModel：管理外观、语言、自定义主题色、连接配置、下载存储、网络代理、中转站、平台 Cookie 会话、组件管理与平台目录
 /// </summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
@@ -63,7 +63,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         "YouTube", "X (Twitter)", "小红书", "小黑盒", "Pixiv",
         "抖音", "哔哩哔哩", "Instagram", "Facebook",
-        "TikTok", "快手", "微博"
+        "TikTok", "快手", "微博", "微信视频号（腾讯元宝）"
     };
 
     public IReadOnlyList<string> SessionPlatforms => SupportedSessionPlatforms;
@@ -549,6 +549,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
+    private string _defaultDownloadType = "VIDEO_WITH_AUDIO";
+    private string _defaultContainer = "mp4";
+    public string DefaultDownloadType { get => _defaultDownloadType; private set => SetProperty(ref _defaultDownloadType, value); }
+    public string DefaultContainer { get => _defaultContainer; private set => SetProperty(ref _defaultContainer, value); }
+
     public int MaxConcurrentTasks { get => _maxConcurrentTasks; set => SetProperty(ref _maxConcurrentTasks, value); }
     public bool AutoStartWithWindows { get => _autoStartWithWindows; set => SetProperty(ref _autoStartWithWindows, value); }
     public string ProxyUrl
@@ -933,6 +938,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                             _ = SyncExtendedDirectoriesToBackendAsync();
                         }
                     }
+                    DefaultDownloadType = s.DefaultDownloadType;
+                    DefaultContainer = s.DefaultContainer;
                     MaxConcurrentTasks = Math.Clamp(s.MaxConcurrentTasks, 1, 10);
                     AutoStartWithWindows = NativeShellHelper.IsDesktopAutostartEnabled();
                     ProxyUrl = s.ProxyUrl;
@@ -1132,6 +1139,23 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
+    public async Task SaveDownloadDefaultAsync(bool isMode, string value)
+    {
+        if (value == (isMode ? DefaultDownloadType : DefaultContainer)) return;
+        try
+        {
+            await _services.ApiClient.UpdateSettingsAsync(isMode
+                ? new UpdateSettingsRequest { DefaultDownloadType = value }
+                : new UpdateSettingsRequest { DefaultContainer = value });
+            if (isMode) DefaultDownloadType = value;
+            else DefaultContainer = value;
+        }
+        catch (Exception ex)
+        {
+            _main.Notify(ex.Message, InfoBarSeverity.Error);
+        }
+    }
+
     public async Task SaveMaxConcurrentTasksAsync(int value)
     {
         try
@@ -1274,7 +1298,10 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             var result = await _services.ApiClient.SaveBrowserLoginAsync(SelectedSessionPlatform);
             UpdateBrowserLoginStatusText(result);
-            _main.Notify("已保存 %d 项 Cookie 并关闭登录窗口；请重新解析验证账号。", InfoBarSeverity.Success, result.CookieCount);
+            if (result.Platform == "微信视频号（腾讯元宝）")
+                _main.Notify(BrowserLoginStatusText, InfoBarSeverity.Success);
+            else
+                _main.Notify("已保存 %d 项 Cookie 并关闭登录窗口；请重新解析验证账号。", InfoBarSeverity.Success, result.CookieCount);
             StopLoginStatusPolling();
             await LoadSelectedSessionPolicyAsync();
             if (SelectedSessionPlatform == "哔哩哔哩")
@@ -1359,6 +1386,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             "WAITING_LOGIN" => loc.T("请在普通 Edge 窗口中手动登录；此阶段不启用自动化。Google 登录后返回目标平台，再点击「保存会话并关闭」。"),
             "AWAITING_CAPTURE" => loc.T("窗口已关闭，仍可点击保存读取已落盘的会话。"),
             "CAPTURING" => loc.T("正在正常关闭专用窗口并保存会话，请勿同时重开。"),
+            "CAPTURED" when st.Platform == "微信视频号（腾讯元宝）" => loc.T("已确认元宝登录状态并保存会话，请重新解析视频号链接。"),
             "CAPTURED" => loc.T("已保存目标平台 Cookie（%d 项）；未验证账号权益，请返回重新解析原链接。", st.CookieCount),
             "ERROR" => !string.IsNullOrWhiteSpace(st.ErrorMessage)
                 ? st.ErrorMessage
@@ -1389,6 +1417,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                     ? _services.Loc.T("已停用（保留原凭证）")
                     : st switch
                     {
+                        "IMPORTED" when info is { BrowserProfile: true } => _services.Loc.T("已保存 Edge 会话"),
                         "IMPORTED" => info is { CookieCount: > 0 }
                             ? _services.Loc.T("已保存（未验证账号 · %d 项）", info.CookieCount)
                             : _services.Loc.T("已保存（未验证账号）"),

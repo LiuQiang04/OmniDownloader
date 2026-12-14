@@ -14,7 +14,7 @@ def test_new_platform_keeps_existing_credential_file_numbers():
     from core.session_store import DOMAINS
     assert list(DOMAINS)[:3] == ['YouTube', 'X (Twitter)', '小红书']
     assert list(DOMAINS)[6] == '哔哩哔哩'
-    assert list(DOMAINS)[-1] == '微博'
+    assert list(DOMAINS)[11:13] == ['微博', '微信视频号（腾讯元宝）']
 
 
 def test_catalog_uses_installed_extractors():

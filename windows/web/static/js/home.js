@@ -1,6 +1,6 @@
 /* S01 首页：品牌区、平台标签、输入卡片、FormatSelectorSheet 抽屉、错误弹窗、最近任务（对齐 HomeScreen.kt + FormatSelectorSheet.kt） */
 import { post, get } from './api.js';
-import { toast, escapeHtml, confirmDialog, openDialog, closeDialog, showErrorDetailDialog } from './ui.js';
+import { syncAllSelects, toast, escapeHtml, confirmDialog, openDialog, closeDialog, showErrorDetailDialog } from './ui.js';
 import { statusInfo, typeLabel } from './labels.js';
 import { iconSvg } from './icons.js';
 import { showPost, clearPost } from './images.js';
@@ -12,6 +12,7 @@ const PLATFORM_COLORS = {
   '快手': '#FF5000',
   '小红书': '#FF2442',
   '微博': '#E34B53',
+  '微信视频号': '#07C160',
   'YouTube': '#FF0000',
   '西瓜视频': '#3B82F6',
   'TikTok': '#00B4C6',
@@ -62,7 +63,6 @@ function saveActiveTabSnapshot() {
   tab.selectedEpisodes = new Set(state.selectedEpisodes);
   tab.saveCoverWithDownload = state.saveCoverWithDownload;
   tab.type = state.type;
-  tab.container = $('quality-container')?.value || 'auto';
   tab.formatId = state.formatId;
   tab.audioFormat = state.audioFormat;
 }
@@ -173,17 +173,20 @@ function upsertWorkspaceTab(kind, rawUrl, data) {
     tab.isCollectionMode = false;
     tab.selectedEpisodes = new Set(multi.map((_, idx) => idx));
     tab.saveCoverWithDownload = false;
-    tab.type = first && first.isGif ? 'GIF' : 'VIDEO_WITH_AUDIO';
-    tab.container = $('quality-container')?.value || 'auto';
+    tab.type = first && first.isGif ? 'GIF' : (data.defaultDownloadType || 'VIDEO_WITH_AUDIO');
+    tab.container = data.defaultContainer || 'mp4';
     tab.formatId = (first && first.availableVideoFormats && first.availableVideoFormats[0]?.formatId) || '';
     tab.audioFormat = state.audioFormat || 'mp3';
   }
 
   state.activeTabId = null;
-  activateWorkspaceTab(tab.id);
+  const auto = kind === 'video' && (data.multiMediaList?.length || 0) <= 1
+    && tab.type !== 'AUDIO_ONLY' && ((data.multiMediaList?.[0] || data).availableVideoFormats?.length || 0) <= 1;
+  activateWorkspaceTab(tab.id, auto);
+  return auto;
 }
 
-function activateWorkspaceTab(tabId) {
+function activateWorkspaceTab(tabId, auto = false) {
   if (state.activeTabId && state.activeTabId !== tabId) {
     saveActiveTabSnapshot();
   }
@@ -213,9 +216,9 @@ function activateWorkspaceTab(tabId) {
     state.formatId = tab.formatId;
     state.audioFormat = tab.audioFormat;
     if ($('toggle-save-cover')) $('toggle-save-cover').checked = tab.saveCoverWithDownload;
-    if ($('quality-container')) $('quality-container').value = tab.container || 'auto';
-    renderSheet();
-    openDialog('format-sheet-overlay');
+    state.container = tab.container;
+    if (auto) closeDialog('format-sheet-overlay');
+    else { renderSheet(); openFormatSheet(); }
   }
   renderWorkspaceTabs();
 }
@@ -398,13 +401,31 @@ export function initHome() {
     updateFooterButtons();
   });
 
-  $('download-type-container')?.addEventListener('click', (event) => {
-    const chip = event.target.closest('[data-type]');
-    if (chip) selectType(chip.dataset.type);
+  $('download-preferences-button').addEventListener('click', async () => {
+    try {
+      const preferences = await get('/api/settings');
+      $('download-type-select').value = preferences.defaultDownloadType || 'VIDEO_WITH_AUDIO';
+      $('quality-container').value = preferences.defaultContainer || 'mp4';
+      syncAllSelects($('download-preferences'));
+      openDialog('download-preferences');
+    } catch (error) { toast(error.message, 'error'); }
   });
-
-  $('download-type-select')?.addEventListener('change', (event) => {
-    selectType(event.target.value);
+  $('save-download-preferences').addEventListener('click', async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const type = $('download-type-select').value;
+      const container = $('quality-container').value;
+      await post('/api/settings', {defaultDownloadType: type, defaultContainer: container});
+      for (const tab of state.tabs) {
+        tab.type = (tab.metadata?.multiMediaList?.[tab.selectedMultiIndex] || tab.metadata)?.isGif ? 'GIF' : type;
+        tab.container = container;
+      }
+      state.container = container;
+      if (state.metadata) selectType(currentMedia()?.isGif ? 'GIF' : type);
+      closeDialog('download-preferences');
+    } catch (error) { toast(error.message, 'error'); }
+    finally { button.disabled = false; }
   });
 
   $('format-options-container')?.addEventListener('click', (event) => {
@@ -412,10 +433,6 @@ export function initHome() {
     if (!row) return;
     state.formatId = row.dataset.format;
     renderFormats(currentMedia()?.availableVideoFormats || []);
-    updateFooterButtons();
-  });
-
-  $('quality-container')?.addEventListener('change', () => {
     updateFooterButtons();
   });
 
@@ -553,12 +570,12 @@ async function analyze() {
   setAnalyzing(true);
   state.controller = new AbortController();
   try {
-    const parsed = await post('/api/media/analyze', { url }, { signal: state.controller.signal });
+    const parsed = await post('/api/media/analyze', { url, simpleChoices: true }, { signal: state.controller.signal });
     if (parsed.kind === 'images') {
       upsertWorkspaceTab('images', url, parsed.data);
       return;
     }
-    upsertWorkspaceTab('video', url, parsed.data);
+    if (upsertWorkspaceTab('video', url, parsed.data)) await submitDownload(false, true);
   } catch (error) {
     if (error && error.name === 'AbortError') {
       toast(t('已取消解析'), 'info');
@@ -602,6 +619,9 @@ function describeError(error) {
   const raw = String((error && (error.detail || error.message)) || '');
   state.lastErrorText = raw;
   const text = raw.toLowerCase();
+  if (/\[YUANBAO_[A-Z_]+\]/.test(raw)) {
+    return { title: t('解析未能成功'), hint: raw, action: 'detail' };
+  }
   if (/unsupported|not supported|不支持|无法识别|no suitable/.test(text)) {
     return { title: t('解析未能成功'), hint: raw || t('请确认链接来自受支持的平台，或尝试复制完整的分享文本。'), action: 'detail' };
   }
@@ -614,15 +634,68 @@ function describeError(error) {
   return { title: t('解析未能成功'), hint: raw || t('请稍后重试。'), action: 'detail' };
 }
 
+const channelsAccount = '微信视频号（腾讯元宝）';
+
+function addChannelsLogin(actions) {
+  const endpoint = '/api/sessions/' + encodeURIComponent(channelsAccount);
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn-primary btn-sm';
+  let capturing = false;
+  const setCapture = (ready) => {
+    capturing = ready;
+    button.textContent = ready ? t('我已登录，保存会话') : t('登录腾讯元宝');
+  };
+  setCapture(false);
+  // A retry or refresh must not lose the save action for an open Edge window.
+  let interacted = false;
+  get(endpoint + '/login').then(status => {
+    if (!interacted && button.isConnected && status.running) setCapture(true);
+  }).catch(() => {});
+  button.addEventListener('click', async () => {
+    interacted = true;
+    button.disabled = true;
+    try {
+      if (!capturing) {
+        const status = await post(endpoint + '/login');
+        if (status.phase === 'ERROR') throw new Error(status.errorMessage || status.errorCode);
+        setCapture(true);
+      } else {
+        button.textContent = t('正在确认元宝登录状态…');
+        const status = await post(endpoint + '/capture');
+        if (status.phase !== 'CAPTURED') throw new Error(status.errorMessage || status.errorCode);
+        if (button.isConnected && !state.controller) await analyze();
+      }
+    } catch (error) {
+      setCapture(/\[(YUANBAO_SIGN_IN|CLOSE_BROWSER_REQUIRED|CAPTURE_TIMEOUT)\]/.test(error.message));
+      if (button.isConnected) {
+        state.lastErrorText = error.message;
+        $('parse-error-title').textContent = t('元宝会话尚未保存');
+        $('parse-error-hint').textContent = error.message;
+      }
+    } finally {
+      button.disabled = false;
+    }
+  });
+  actions.appendChild(button);
+}
+
 function showAnalyzeError(error) {
   const info = describeError(error);
   const minimal = document.documentElement.dataset.client === 'web-lite';
-  if (minimal && info.action === 'accounts') info.hint = t('请在桌面客户端的「设置 → 账号」完成登录或导入会话，然后重试。');
+  const channelsLogin = info.action === 'accounts' && state.lastErrorText.includes(channelsAccount)
+    && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  if (channelsLogin) {
+    info.title = t('请确认元宝登录状态');
+    info.hint = t('在独立 Edge 窗口确认元宝已显示本人头像，再回到这里点「我已登录，保存会话」。确认成功后会自动重试。');
+  }
+  else if (minimal && info.action === 'accounts') info.hint = t('请在桌面客户端的「设置 → 账号」完成登录或导入会话，然后重试。');
   if (minimal && info.action === 'network') info.hint = t('请检查网络；代理设置可在桌面客户端中调整，然后重试。');
   $('parse-error-title').textContent = info.title;
   $('parse-error-hint').textContent = info.hint;
   const actions = $('parse-error-actions');
   actions.replaceChildren();
+  if (channelsLogin) addChannelsLogin(actions);
 
   const retry = document.createElement('button');
   retry.type = 'button';
@@ -860,20 +933,13 @@ function updateEpisodesCount() {
 
 function selectType(type) {
   state.type = type;
-  const typeSelect = $('download-type-select');
-  if (typeSelect && typeSelect.value !== type) typeSelect.value = type;
-  document.querySelectorAll('#download-type-container .mode-tab-chip').forEach((chip) => {
-    chip.classList.toggle('is-selected', chip.dataset.type === type);
-  });
   const resSec = $('resolution-section');
   const audioSec = $('audio-format-section');
   const gifSec = $('gif-format-section');
-  const containerField = $('quality-container-field');
   const hint = $('resolution-hint');
 
   const isVideo = type === 'VIDEO_WITH_AUDIO' || type === 'VIDEO_ONLY';
-  resSec.hidden = !isVideo;
-  if (containerField) containerField.hidden = !isVideo;
+  resSec.hidden = !isVideo || (currentMedia()?.availableVideoFormats?.length || 0) <= 1;
   audioSec.hidden = type !== 'AUDIO_ONLY';
   gifSec.hidden = type !== 'GIF';
   if (hint) {
@@ -945,12 +1011,7 @@ function renderFormats(formats) {
   formats.forEach((fmt, index) => {
     const selected = fmt.formatId === state.formatId || (index === 0 && !state.formatId);
     const isHdr = isHdrFormat(fmt);
-    const resText = (fmt.width > 0 && fmt.height > 0) ? `${fmt.width}×${fmt.height}` : t(fmt.resolutionLabel || '自动分辨率');
-    const tier = tierBadgeText(fmt);
-    const drLabel = (String(fmt.dynamicRange || '').trim().toUpperCase() !== 'SDR' && String(fmt.dynamicRange || '').trim())
-      ? String(fmt.dynamicRange).trim().toUpperCase()
-      : 'HDR';
-
+    const resText = t(fmt.resolutionLabel || '自动分辨率');
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `format-tile${selected ? ' is-selected' : ''}${isHdr ? ' is-hdr' : ''}`;
@@ -958,11 +1019,8 @@ function renderFormats(formats) {
     btn.innerHTML = `
       <div class="format-tile__top">
         <span data-no-i18n class="format-tile__res">${escapeHtml(resText)}</span>
-        ${isHdr ? `<span data-no-i18n class="format-tile__hdr-tag">${escapeHtml(drLabel)}</span>` : ''}
-        ${tier ? `<span data-no-i18n class="format-tile__tier">${escapeHtml(tier)}</span>` : ''}
         ${selected ? `<span class="format-tile__check">${iconSvg('check')}</span>` : ''}
       </div>
-      <div data-no-i18n class="format-tile__meta">${escapeHtml(tileFormatLine(fmt))}</div>
       <div data-no-i18n class="format-tile__size">${escapeHtml(tileSizeLine(fmt))}</div>`;
     container.appendChild(btn);
   });
@@ -990,7 +1048,7 @@ function updateFooterButtons() {
 
   const coverSuffix = state.saveCoverWithDownload && (media.thumbnailUrl || metadata.thumbnailUrl) ? t(' + 封面') : '';
   const selectedFmt = (media.availableVideoFormats || []).find((f) => f.formatId === state.formatId);
-  const resText = selectedFmt?.resolutionLabel || tierBadgeText(selectedFmt) || t('最高源画质');
+  const resText = t(selectedFmt?.resolutionLabel || tierBadgeText(selectedFmt) || '最高源画质');
 
   if (state.isCollectionMode && multi.length > 1) {
     const count = state.selectedEpisodes.size;
@@ -1029,7 +1087,7 @@ function updateFooterButtons() {
 /* ---------- 画质策略构造 ---------- */
 function qualityPolicy(batch = false) {
   const media = currentMedia();
-  const container = $('quality-container')?.value || 'auto';
+  const container = state.container || 'mp4';
   const format = (media?.availableVideoFormats || []).find((item) => item.formatId === state.formatId);
   if (!format) {
     return {
@@ -1075,7 +1133,7 @@ async function saveCoverDirectly() {
   }
 }
 
-async function submitDownload(allEpisodes = false) {
+async function submitDownload(allEpisodes = false, auto = false) {
   const metadata = state.metadata;
   const media = currentMedia();
   if (!metadata || !media) return;
@@ -1142,6 +1200,7 @@ async function submitDownload(allEpisodes = false) {
     toast(t('已加入 %d 个下载任务', tasks.length));
     document.dispatchEvent(new CustomEvent('omni:navigate', { detail: { page: 'tasks' } }));
   } catch (error) {
+    if (auto && state.metadata === metadata) { renderSheet(); openFormatSheet(); }
     toast(error.message || t('提交下载失败'), 'error');
   } finally {
     btn.disabled = false;

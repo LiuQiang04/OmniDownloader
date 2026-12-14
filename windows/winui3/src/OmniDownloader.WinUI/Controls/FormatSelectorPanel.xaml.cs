@@ -11,7 +11,7 @@ using OmniDownloader.WinUI.Services;
 namespace OmniDownloader.WinUI.Controls;
 
 /// <summary>
-/// 原生 WinUI 3 页内格式与画质选择器：顶部右侧控制封面保存，三栏并排下拉管理模式/策略/容器，多列方格卡片展示分辨率、格式与体积
+/// 原生 WinUI 3 页内格式与画质选择器：保留封面、选集与音频选项，视频仅显示不同分辨率与体积
 /// </summary>
 public sealed partial class FormatSelectorPanel : UserControl
 {
@@ -24,12 +24,10 @@ public sealed partial class FormatSelectorPanel : UserControl
     private string _downloadType = "VIDEO_WITH_AUDIO";
     private string _selectedFormatId = "best";
     private string _audioFormat = "mp3";
-    private bool _suppressSelectionEvents;
     private bool _isClosed;
     private CancellationTokenSource? _thumbCts;
 
     private double _currentTileWidth = 172;
-    private int _currentLayoutMode = -1;
     private bool? _isCompactHeader;
 
     /// <summary>
@@ -77,22 +75,11 @@ public sealed partial class FormatSelectorPanel : UserControl
             _selectedEpisodes.Add(i);
         }
 
-        _suppressSelectionEvents = true;
-        try
-        {
-            var first = CurrentMedia();
-            _downloadType = first.IsGif ? "GIF" : "VIDEO_WITH_AUDIO";
-            _selectedFormatId = first.AvailableVideoFormats.FirstOrDefault()?.FormatId ?? string.Empty;
-
-            SelectComboByTag(DownloadTypeCombo, _downloadType, fallbackIndex: 0);
-            ContainerCombo.SelectedIndex = 0;
-            CollectionRuleCombo.ItemsSource = _services.MainVm.RulesVm.QuickRuleChoices;
-            if (CollectionRuleCombo.Items.Count > 0) CollectionRuleCombo.SelectedIndex = 0;
-        }
-        finally
-        {
-            _suppressSelectionEvents = false;
-        }
+        var first = CurrentMedia();
+        _downloadType = first.IsGif ? "GIF" : _metadata.DefaultDownloadType;
+        _selectedFormatId = first.AvailableVideoFormats.FirstOrDefault()?.FormatId ?? string.Empty;
+        CollectionRuleCombo.ItemsSource = _services.MainVm.RulesVm.QuickRuleChoices;
+        if (CollectionRuleCombo.Items.Count > 0) CollectionRuleCombo.SelectedIndex = 0;
 
         var renderedLanguage = _services.Loc.CurrentLanguage;
         var hasRenderedInitial = false;
@@ -162,13 +149,6 @@ public sealed partial class FormatSelectorPanel : UserControl
         }
     }
 
-    private static void SelectComboByTag(ComboBox combo, string tag, int fallbackIndex = 0)
-    {
-        var items = combo.Items.OfType<ComboBoxItem>().ToList();
-        var idx = items.FindIndex(item => string.Equals(item.Tag as string, tag, StringComparison.Ordinal));
-        combo.SelectedIndex = idx >= 0 ? idx : fallbackIndex;
-    }
-
     private void FormatSelectorPanel_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         ApplyResponsiveLayout(e.NewSize.Width);
@@ -210,23 +190,6 @@ public sealed partial class FormatSelectorPanel : UserControl
             }
         }
 
-        // 2. 双栏并排下拉：>=400 单行 2 列；<400 两行竖排
-        var layoutMode = width >= 400 ? 0 : 1;
-        if (_currentLayoutMode != layoutMode)
-        {
-            _currentLayoutMode = layoutMode;
-            if (layoutMode == 0)
-            {
-                SetGridPlacement(DownloadTypeCombo, 0, 0, 1);
-                SetGridPlacement(ContainerCombo, 0, 1, 1);
-            }
-            else
-            {
-                SetGridPlacement(DownloadTypeCombo, 0, 0, 2);
-                SetGridPlacement(ContainerCombo, 1, 0, 2);
-            }
-        }
-
         // 3. 同步调整现有视频流方格宽度
         var (_, tileWidth) = OmniDomainLogic.ComputeFormatGridColumnsAndTileWidth(width, VideoFormatGrid.HorizontalSpacing);
         if (Math.Abs(tileWidth - _currentTileWidth) >= 1)
@@ -240,13 +203,6 @@ public sealed partial class FormatSelectorPanel : UserControl
                 }
             }
         }
-    }
-
-    private static void SetGridPlacement(FrameworkElement element, int row, int column, int columnSpan)
-    {
-        Grid.SetRow(element, row);
-        Grid.SetColumn(element, column);
-        Grid.SetColumnSpan(element, columnSpan);
     }
 
     private void OnLanguageChanged(object? sender, string language)
@@ -451,68 +407,12 @@ public sealed partial class FormatSelectorPanel : UserControl
 
         var resText = new TextBlock
         {
-            Text = _services.Loc.T(fmt.TileResolutionText),
+            Text = _services.Loc.T(fmt.ResolutionLabel),
             Style = Resources["TilePrimaryTextStyle"] as Style,
             VerticalAlignment = VerticalAlignment.Center
         };
         Grid.SetColumn(resText, 0);
         topRow.Children.Add(resText);
-
-        var premiumBadges = fmt.GetPremiumBadges();
-        if (premiumBadges.Count > 0)
-        {
-            var badgeStack = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 4,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Top
-            };
-            foreach (var badgeLabel in premiumBadges)
-            {
-                var specBadge = new Border
-                {
-                    Style = goldBadgeBorderStyle,
-                    Child = new TextBlock
-                    {
-                        Text = badgeLabel,
-                        Style = goldBadgeTextStyle
-                    }
-                };
-                badgeStack.Children.Add(specBadge);
-            }
-            Grid.SetColumn(badgeStack, 1);
-            topRow.Children.Add(badgeStack);
-        }
-        else
-        {
-            var tier = fmt.TileTierBadgeText;
-            if (!string.IsNullOrEmpty(tier))
-            {
-                var tierBadge = new Border
-                {
-                    Style = tagBorderStyle,
-                    Padding = new Thickness(6, 1, 6, 1),
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    VerticalAlignment = VerticalAlignment.Top,
-                    Child = new TextBlock
-                    {
-                        Text = tier,
-                        FontSize = 11,
-                        Style = secondaryStyle
-                    }
-                };
-                Grid.SetColumn(tierBadge, 1);
-                topRow.Children.Add(tierBadge);
-            }
-        }
-
-        // 中行：格式与编码（右上角已展示 HDR / 超高帧率徽章时自动去重）
-        var formatText = new TextBlock
-        {
-            Text = _services.Loc.T(fmt.TileCompactFormatText),
-            Style = secondaryStyle
-        };
 
         // 底行：左侧预估体积或码率 + 右侧选中勾标（避免与右上角金属标签争抢空间）
         var bottomRow = new Grid { ColumnSpacing = 6 };
@@ -538,7 +438,6 @@ public sealed partial class FormatSelectorPanel : UserControl
 
         var stack = new StackPanel { Spacing = 3 };
         stack.Children.Add(topRow);
-        stack.Children.Add(formatText);
         stack.Children.Add(bottomRow);
 
         // 统一使用简洁中性卡片样式，仅通过边框强调选中状态，不再整卡染金
@@ -590,8 +489,7 @@ public sealed partial class FormatSelectorPanel : UserControl
     private void UpdateDownloadTypeUi()
     {
         var showVideo = _downloadType is "VIDEO_WITH_AUDIO" or "VIDEO_ONLY";
-        ContainerCombo.Visibility = showVideo ? Visibility.Visible : Visibility.Collapsed;
-        VideoOptionsPanel.Visibility = showVideo ? Visibility.Visible : Visibility.Collapsed;
+        VideoOptionsPanel.Visibility = showVideo && CurrentMedia().AvailableVideoFormats.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         AudioOptionsPanel.Visibility = _downloadType == "AUDIO_ONLY" ? Visibility.Visible : Visibility.Collapsed;
         GifHintBar.Visibility = _downloadType == "GIF" ? Visibility.Visible : Visibility.Collapsed;
         var activePanel = showVideo ? (UIElement)VideoOptionsPanel : (_downloadType == "AUDIO_ONLY" ? AudioOptionsPanel : GifHintBar);
@@ -609,7 +507,7 @@ public sealed partial class FormatSelectorPanel : UserControl
         var coverSuffix = SaveCoverCheck.IsChecked == true && hasCover ? _services.Loc.T(" + 封面") : string.Empty;
 
         var selectedFmt = media.AvailableVideoFormats.FirstOrDefault(f => f.FormatId == _selectedFormatId);
-        var resText = selectedFmt?.ResolutionLabel ?? _services.Loc.T("最高源画质");
+        var resText = _services.Loc.T(selectedFmt?.ResolutionLabel ?? "最高源画质");
 
         var hasMulti = _metadata.MultiMediaList.Count > 1;
         if (_isCollectionMode && hasMulti)
@@ -643,7 +541,7 @@ public sealed partial class FormatSelectorPanel : UserControl
 
     private QualitySelection BuildPolicy(bool isBatchCollection)
     {
-        var containerTag = (ContainerCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "mp4";
+        var containerTag = _metadata.DefaultContainer;
         var selectedFmt = CurrentMedia().AvailableVideoFormats.FirstOrDefault(f => f.FormatId == _selectedFormatId);
         var policyTag = selectedFmt is null ? "BEST_AVAILABLE" : "EXACT_FORMAT";
         return OmniDomainLogic.BuildQualityPolicy(policyTag, containerTag, allowLowerQuality: true, isBatchCollection, selectedFmt);
@@ -854,17 +752,6 @@ public sealed partial class FormatSelectorPanel : UserControl
                 Author = string.IsNullOrWhiteSpace(media.Author) ? _metadata.Author : media.Author
             }
         });
-    }
-
-    private void DownloadTypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_suppressSelectionEvents || Localized.IsRefreshingSelection) return;
-        if (DownloadTypeCombo.SelectedItem is ComboBoxItem item && item.Tag is string type)
-        {
-            _downloadType = type;
-            UpdateDownloadTypeUi();
-            UpdateActionButtonsText();
-        }
     }
 
     private void AudioFormatRadioButtons_SelectionChanged(object sender, SelectionChangedEventArgs e)

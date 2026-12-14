@@ -74,6 +74,8 @@ def resolve_thumb_platform_and_headers(target_url: str, platform_hint: str = '')
     headers = {
         'Accept': 'image/jpeg,image/png,image/gif,image/webp,*/*;q=0.8',
     }
+    if platform_hint == '微信视频号' or host.endswith(('.qpic.cn', '.qlogo.cn', '.video.qq.com')):
+        return '', {**headers, 'Referer': 'https://channels.weixin.qq.com/'}
     if any(k in host for k in ('hdslb.com', 'bilibili.com')):
         return (platform_hint or '哔哩哔哩'), {**headers, 'Referer': 'https://www.bilibili.com/'}
     if any(k in host for k in ('pximg.net', 'pixiv.net')):

@@ -34,13 +34,17 @@
       <img class="web-brand-logo" src="/static/logo.png" alt="" width="22" height="22">
       <span class="web-brand">OmniDownloader</span>
       <span class="web-client-badge">Web</span>
-      <span class="web-version" id="web-version">v1.7.65</span>
+      <span class="web-version" id="web-version">v1.7.66</span>
     </div>
     <div class="web-header__right">
       <span class="web-conn-status" id="web-conn-status">
         <span class="web-conn-dot" aria-hidden="true"></span>
         <span class="web-conn-text-hide-sm" id="web-conn-text">已连接本地引擎</span>
       </span>
+      <button class="web-header__tool-btn" id="download-preferences-button" aria-label="下载设置" title="下载设置" type="button">
+        <i data-icon="settings"></i>
+        <span class="web-conn-text-hide-sm">下载设置</span>
+      </button>
       <button class="web-header__tool-btn" id="web-lang-toggle" type="button" aria-haspopup="menu" aria-label="界面语言" title="界面语言">
         <i data-icon="language"></i>
         <span class="web-conn-text-hide-sm" id="web-lang-label">简体中文</span>
@@ -102,7 +106,7 @@
             </div>
           </div>
           <div class="bd-parse-dock__sub">
-            <span class="caption" id="bd-dock-tip">支持哔哩哔哩、抖音、快手、小红书、微博、YouTube、X (Twitter)、Pixiv 等多平台音视频与图文原图解析</span>
+            <span class="caption" id="bd-dock-tip">支持哔哩哔哩、微信视频号、抖音、快手、小红书、微博、YouTube、X、Pixiv 等平台的音视频与图文解析</span>
             <button class="bd-mini-link" data-nav="batch" type="button">切换到批量队列</button>
           </div>
         </div>
@@ -193,28 +197,6 @@
 
               <hr class="omni-divider" style="margin:14px 0">
 
-              <!-- 双栏并排控制：下载模式 / 封装容器（对齐 WinUI 3 FormatSelectorPanel） -->
-              <div class="winui-three-combos">
-                <div class="field">
-                  <label class="field__label" for="download-type-select">下载模式</label>
-                  <select id="download-type-select" aria-label="下载模式">
-                    <option value="VIDEO_WITH_AUDIO">视频</option>
-                    <option value="VIDEO_ONLY">纯画面</option>
-                    <option value="AUDIO_ONLY">音频</option>
-                    <option value="GIF">GIF</option>
-                  </select>
-                </div>
-
-                <div class="field" id="quality-container-field">
-                  <label class="field__label" for="quality-container">封装容器</label>
-                  <select id="quality-container" aria-label="封装容器">
-                    <option value="auto">自动容器</option>
-                    <option value="mp4">MP4 容器</option>
-                    <option value="mkv">MKV 容器</option>
-                  </select>
-                </div>
-              </div>
-
               <!-- 质量提示与警告 -->
               <p class="caption" id="sheet-quality-evidence" hidden style="margin-top:10px"></p>
               <p class="caption" id="sheet-quality-warning" hidden style="margin-top:6px;color:var(--status-error)"></p>
@@ -224,7 +206,7 @@
                 <div class="winui-options-subrow">
                   <span class="caption" id="resolution-hint">视频模式：自动匹配并无损合并最佳音轨</span>
                 </div>
-                <div class="caption winui-stream-heading" id="stream-grid-heading">可选视频流（点击选择清晰度、格式与体积）</div>
+                <div class="caption winui-stream-heading" id="stream-grid-heading">选择分辨率</div>
                 <div class="format-tile-grid" id="format-options-container"></div>
               </div>
 
@@ -458,6 +440,43 @@
       </div>
     </section>
   </main>
+</div>
+
+<div class="dialog-overlay" id="download-preferences" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="download-preferences-title">
+    <div class="dialog__header">
+      <div class="dialog__title" id="download-preferences-title">下载设置</div>
+      <button class="icon-btn icon-btn--sm" data-close="download-preferences" aria-label="关闭" type="button"><i data-icon="close"></i></button>
+    </div>
+    <div class="dialog__body">
+      <div class="winui-three-combos">
+                <div class="field">
+                  <label class="field__label" for="download-type-select">下载模式</label>
+                  <select id="download-type-select" aria-label="下载模式">
+                    <option value="VIDEO_WITH_AUDIO">视频</option>
+                    <option value="VIDEO_ONLY">纯画面</option>
+                    <option value="AUDIO_ONLY">音频</option>
+                    <option value="GIF">GIF</option>
+                  </select>
+                </div>
+
+                <div class="field" id="quality-container-field">
+                  <label class="field__label" for="quality-container">封装容器</label>
+                  <select id="quality-container" aria-label="封装容器">
+                    <option value="auto">自动容器</option>
+                    <option value="mp4">MP4 容器</option>
+                    <option value="mkv">MKV 容器</option>
+                    <option value="webm">WebM 容器</option>
+                  </select>
+                </div>
+              </div>
+      <p class="caption">单个视频只有一种清晰度时，解析后自动下载。</p>
+    </div>
+    <div class="dialog__footer">
+      <button class="btn btn-text" data-close="download-preferences" type="button">取消</button>
+      <button class="btn btn-primary" id="save-download-preferences" type="button">保存设置</button>
+    </div>
+  </div>
 </div>
 
 <div class="dialog-overlay" id="error-detail-modal" hidden>

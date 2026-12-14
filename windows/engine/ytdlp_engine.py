@@ -21,6 +21,7 @@ from engine.ffmpeg_helper import get_ffmpeg_path, FFmpegHelper
 from engine.quality import choose, label, score, height_from_legacy
 from engine.media_errors import sanitize
 from engine.media_verifier import verify, probe as probe_output
+from engine import wechat_channels
 
 
 def format_duration(seconds):
@@ -159,7 +160,8 @@ class YtDlpEngine:
 
     @classmethod
     def _key(cls, raw, site):
-        generation = sessions.status(site)['generation'] if site in DOMAINS else 0
+        account = wechat_channels.ACCOUNT if site == wechat_channels.SITE else site
+        generation = sessions.status(account)['generation'] if account in DOMAINS else 0
         return raw, site, generation, config.proxy_url
 
     @classmethod
@@ -172,6 +174,8 @@ class YtDlpEngine:
         try:
             if site == '网络视频':
                 info = cls._resolve_web(url, ydl)
+            elif site == wechat_channels.SITE:
+                info = wechat_channels.resolve(url, ydl.params.get('proxy', ''))
             elif site == 'Pinterest':
                 from engine.media_resolver import resolve_site_video
                 info = resolve_site_video(url, site, ydl.params.get('cookiefile'), ydl.params.get('proxy', ''))
@@ -241,7 +245,7 @@ class YtDlpEngine:
             w, h = int(f.get('width') or 0), int(f.get('height') or 0)
             if f.get('vcodec') == 'none':
                 audio.append(FormatOption(formatId=str(f['format_id']), resolutionLabel='音频', isAudioOnly=True, ext=f.get('ext') or 'm4a'))
-            elif (site in ('网络视频', '微博') and has_video(f)) or w or h or (site == 'X (Twitter)' and 'video.twimg.com/tweet_video/' in f.get('url', '')):
+            elif (site in ('网络视频', '微博', wechat_channels.SITE) and has_video(f)) or w or h or (site == 'X (Twitter)' and 'video.twimg.com/tweet_video/' in f.get('url', '')):
                 video.append(FormatOption(formatId=str(f['format_id']), resolutionLabel=label(w, h) if w or h else '源视频（尺寸待确认）',
                     width=w, height=h, fps=int(f.get('fps') or 0), ext=f.get('ext') or '',
                     vcodec=f.get('vcodec') or '', acodec=f.get('acodec') or '',
@@ -281,7 +285,7 @@ class YtDlpEngine:
             if cancel_event.is_set() or not any(x in str(exc).lower() for x in ('http error 403', 'http error 410', 'url has expired')): raise
             from engine.url_sniffer import UrlSniffer
             site = UrlSniffer.identify_site(task.url)
-            if site not in ('X (Twitter)', 'YouTube'): raise
+            if site not in ('X (Twitter)', 'YouTube', wechat_channels.SITE): raise
             with cls._lock: cls._cache.pop(cls._key(task.url, site), None)
             on_progress(0, '', '刷新同一媒体地址（仅一次）', TaskStatus.DOWNLOADING)
             return await asyncio.to_thread(cls._download_sync, task, on_progress, cancel_event)
@@ -352,7 +356,7 @@ class YtDlpEngine:
                         info['title'] = task.title
                     else:
                         info = cls._resolve(task.url, site, ydl)
-                    if info.get('entries') or (task.media_id.startswith('web-') and task.media_id != info.get('id')):
+                    if info.get('entries') or (task.media_id.startswith(('web-', 'wx-sph-')) and task.media_id != info.get('id')):
                         raise RuntimeError('[MEDIA_ID_MISMATCH] 原网页视频已不可定位，请重新解析后选择。')
                     formats = info.get('formats') or []
                     expected_duration = info.get('duration') or 0

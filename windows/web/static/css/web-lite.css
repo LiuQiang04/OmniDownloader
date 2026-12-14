@@ -1155,3 +1155,16 @@ html[data-client="web-lite"][data-theme="dark"][data-amoled="true"] {
 @media (prefers-reduced-motion: reduce) {
   .web-lite * { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
+
+@media (max-width: 930px) {
+  .web-header .web-conn-text-hide-sm { display: none; }
+}
+@media (max-width: 480px) {
+  .web-header .web-version, .web-header .web-client-badge { display: none; }
+  .web-header { padding-inline: 10px; }
+  .web-header__left, .web-header__right { gap: 5px; }
+  .web-header__tool-btn { padding-inline: 6px; }
+}
+@media (max-width: 360px) {
+  .web-header .web-brand-logo, .web-header .web-conn-status { display: none; }
+}

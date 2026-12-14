@@ -369,6 +369,14 @@ public sealed partial class HomeViewModel : ObservableObject
             else if (video is not null)
             {
                 ClearImagePost();
+                if (OmniDomainLogic.TryBuildImmediateDownload(video) is { } task)
+                {
+                    CurrentVideoMetadata = null;
+                    await _services.ApiClient.SubmitDownloadTasksAsync(new[] { task });
+                    _main.Notify("已加入 %d 个下载任务", InfoBarSeverity.Success, 1);
+                    await _main.RefreshTasksAsync();
+                    return;
+                }
                 CurrentVideoMetadata = video;
                 VideoAnalyzedOptionsRequested?.Invoke(this, video);
             }
@@ -573,12 +581,20 @@ public sealed partial class HomeViewModel : ObservableObject
             AnalyzeErrorHint = raw;
             AnalyzeErrorAction = "browser";
         }
+        else if (raw.Contains("[YUANBAO_"))
+        {
+            AnalyzeErrorTitle = _services.Loc.T("解析未能成功");
+            AnalyzeErrorHint = raw;
+            AnalyzeErrorAction = "detail";
+        }
         else if (lower.Contains("login") || lower.Contains("登录") || lower.Contains("cookie") ||
             lower.Contains("sessdata") || lower.Contains("auth") || lower.Contains("验证") ||
             lower.Contains("captcha") || lower.Contains("challenge"))
         {
             AnalyzeErrorTitle = _services.Loc.T("需要登录或 Cookie 已失效");
-            AnalyzeErrorHint = string.IsNullOrWhiteSpace(raw) ? _services.Loc.T("请在「设置 → 账号」中导入会话或 Cookie 后重试。") : raw;
+            AnalyzeErrorHint = raw.Contains("微信视频号（腾讯元宝）")
+                ? _services.Loc.T("请在「设置 → 账号」选择「微信视频号（腾讯元宝）」，登录腾讯元宝并保存会话后重试。")
+                : string.IsNullOrWhiteSpace(raw) ? _services.Loc.T("请在「设置 → 账号」中导入会话或 Cookie 后重试。") : raw;
             AnalyzeErrorAction = "accounts";
         }
         else if (lower.Contains("network") || lower.Contains("timeout") || lower.Contains("connection") ||

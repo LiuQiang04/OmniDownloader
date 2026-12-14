@@ -44,11 +44,17 @@ def file_lock(path, timeout=5):
                 import fcntl
                 fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
+YUANBAO_ACCOUNT = '微信视频号（腾讯元宝）'
+# A verified Edge profile is a separate session source. A cookie import can
+# never produce this marker, and the marker must never be exported as a jar.
+_EDGE_SESSION = 'OmniDownloader:verified-edge-profile:v1'
+
 DOMAINS = {'YouTube': ('youtube.com',), 'X (Twitter)': ('x.com', 'twitter.com'),
            '小红书': ('xiaohongshu.com',), '小黑盒': ('xiaoheihe.cn', 'heybox.cn'),
            'Pixiv': ('pixiv.net',), '抖音': ('douyin.com',), '哔哩哔哩': ('bilibili.com',),
            'Instagram': ('instagram.com',), 'Facebook': ('facebook.com',),
-           'TikTok': ('tiktok.com',), '快手': ('kuaishou.com',), '微博': ('weibo.com', 'weibo.cn')}
+           'TikTok': ('tiktok.com',), '快手': ('kuaishou.com',), '微博': ('weibo.com', 'weibo.cn'),
+           YUANBAO_ACCOUNT: ('yuanbao.tencent.com',)}
 
 
 class Blob(ctypes.Structure):
@@ -166,13 +172,19 @@ class SessionStore:
 
     def import_text(self, platform, text, expected_generation=None):
         content = self._normalize(platform, text)
+        return self._save(platform, content, expected_generation)
+
+    def save_yuanbao_profile(self, expected_generation):
+        return self._save(YUANBAO_ACCOUNT, _EDGE_SESSION, expected_generation)
+
+    def _save(self, platform, content, expected_generation):
         with self.transaction():
             if expected_generation is not None and self.status(platform)['generation'] != expected_generation:
                 raise ValueError('[SOURCE_EXPIRED] 会话已变化，请重新打开登录窗口')
             dest = self._path(platform)
             self._write(dest, protect(content.encode()))
             dest.with_suffix('.validation.bin').unlink(missing_ok=True)
-        return self.status(platform)
+            return self.status(platform)
 
     def import_cookie_input(self, platform, raw_text, default_name='SESSDATA'):
         """兼容粘贴 Netscape 文件内容、HTTP Cookie 请求头（含 Cookie: 前缀）或单个核心键值。"""
@@ -210,13 +222,17 @@ class SessionStore:
         with self.transaction():
             path = self._path(platform)
             policy = self._policy(platform)
-            state, count = 'MISSING', 0
+            state, count, profile = 'MISSING', 0, False
             if path.exists():
                 try:
-                    count = len(self._jar(self._content(platform)))
-                    state = 'IMPORTED' if count else 'EXPIRED'
+                    content = self._content(platform)
+                    profile = platform == YUANBAO_ACCOUNT and content == _EDGE_SESSION
+                    if not profile:
+                        count = len(self._jar(content))
+                    state = 'IMPORTED' if count or profile else 'EXPIRED'
                 except (OSError, ValueError, UnicodeError, AssertionError, http.cookiejar.LoadError): state = 'CORRUPT'
             return {'platform': platform, 'state': state, 'cookieCount': count,
+                    **({'browserProfile': True} if profile else {}),
                     'enabled': policy['enabled'],
                     'generation': f'{path.stat().st_mtime_ns if path.exists() else 0}:{policy["revision"]}'}
 
@@ -236,7 +252,8 @@ class SessionStore:
     def cookie_file(self, platform, writeback=True):
         with self.transaction():
             state = self.status(platform) if platform in DOMAINS else None
-            data = self._content(platform).encode() if state and state['enabled'] and state['state'] == 'IMPORTED' else None
+            use_jar = state and state['enabled'] and state['state'] == 'IMPORTED' and not state.get('browserProfile')
+            data = self._content(platform).encode() if use_jar else None
         if data is None:
             yield None
             return

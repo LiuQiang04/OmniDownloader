@@ -16,6 +16,7 @@ from core.session_store import sessions, DOMAINS
 from engine.ffmpeg_helper import FFmpegHelper
 from engine.media_verifier import verify
 from engine.quality import label
+from engine import wechat_channels
 
 HOSTS = {'微博': ('weibo.com', 'weibo.cn'), '哔哩哔哩': ('bilibili.com', 'b23.tv'), 'YouTube': ('youtube.com', 'youtu.be'),
          'X (Twitter)': ('x.com', 'twitter.com', 't.co'), '抖音': ('douyin.com', 'iesdouyin.com'),
@@ -27,7 +28,10 @@ HOSTS = {'微博': ('weibo.com', 'weibo.cn'), '哔哩哔哩': ('bilibili.com', '
 
 
 def platform(url):
-    host = (urlsplit(url).hostname or '').lower()
+    parts = urlsplit(url)
+    if wechat_channels.share_url(parts):
+        return wechat_channels.SITE
+    host = (parts.hostname or '').lower()
     return next((site for site, domains in HOSTS.items() if any(host == d or host.endswith('.' + d) for d in domains)), '网络视频')
 
 
@@ -35,6 +39,8 @@ def normalize(url):
     if re.fullmatch(r'(?i)BV[a-z0-9]{10}', url): return f'https://www.bilibili.com/video/{url}'
     parts = urlsplit(url)
     if parts.scheme not in ('http', 'https') or not parts.hostname: raise ValueError('需要有效HTTP(S)链接')
+    if share := wechat_channels.share_url(parts):
+        return share
     if platform(url) == '快手' and (parts.hostname == 'chenzhongtech.com' or parts.hostname.endswith('.chenzhongtech.com')):
         match = re.search(r'/photo/([a-zA-Z0-9]+)', parts.path)
         if match: return f'https://www.kuaishou.com/short-video/{match[1]}'

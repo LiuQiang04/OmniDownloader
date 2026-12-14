@@ -9,6 +9,9 @@ namespace OmniDownloader.WinUI.Core.Models;
 /// </summary>
 public sealed class AnalyzeRequest
 {
+    [JsonPropertyName("simpleChoices")]
+    public bool SimpleChoices { get; set; }
+
     [JsonPropertyName("url")]
     public string Url { get; set; } = string.Empty;
 }
@@ -349,6 +352,12 @@ public sealed class FormatOption
 /// </summary>
 public sealed class VideoMetadata
 {
+    [JsonPropertyName("defaultDownloadType")]
+    public string DefaultDownloadType { get; set; } = "VIDEO_WITH_AUDIO";
+
+    [JsonPropertyName("defaultContainer")]
+    public string DefaultContainer { get; set; } = "mp4";
+
     [JsonPropertyName("url")]
     public string Url { get; set; } = string.Empty;
 
@@ -739,6 +748,12 @@ public sealed class RelaySitesResponse
 /// </summary>
 public sealed class AppSettings
 {
+    [JsonPropertyName("defaultDownloadType")]
+    public string DefaultDownloadType { get; set; } = "VIDEO_WITH_AUDIO";
+
+    [JsonPropertyName("defaultContainer")]
+    public string DefaultContainer { get; set; } = "mp4";
+
     [JsonPropertyName("downloadDir")]
     public string DownloadDir { get; set; } = string.Empty;
 
@@ -799,6 +814,14 @@ public sealed class AppSettings
 
 public sealed class UpdateSettingsRequest
 {
+    [JsonPropertyName("defaultDownloadType")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefaultDownloadType { get; set; }
+
+    [JsonPropertyName("defaultContainer")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefaultContainer { get; set; }
+
     [JsonPropertyName("downloadDir")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DownloadDir { get; set; }
@@ -869,6 +892,9 @@ public sealed class SessionStatus
 
     [JsonPropertyName("cookieCount")]
     public int CookieCount { get; set; }
+
+    [JsonPropertyName("browserProfile")]
+    public bool BrowserProfile { get; set; }
 
     [JsonPropertyName("enabled")]
     public bool Enabled { get; set; } = true;
@@ -1281,6 +1307,29 @@ public sealed class TaskGroupEntry
 /// </summary>
 public static class OmniDomainLogic
 {
+    // Only the explicit home-page analysis asks the server for one format per resolution.
+    public static CreateTaskItem? TryBuildImmediateDownload(VideoMetadata root)
+    {
+        if (root.MultiMediaList.Count > 1) return null;
+        var media = root.MultiMediaList.FirstOrDefault() ?? root;
+        var mode = media.IsGif ? "GIF" : root.DefaultDownloadType;
+        if (mode == "AUDIO_ONLY" || media.AvailableVideoFormats.Count > 1) return null;
+        var format = media.AvailableVideoFormats.FirstOrDefault();
+        return new CreateTaskItem
+        {
+            Url = string.IsNullOrWhiteSpace(media.Url) ? root.Url : media.Url,
+            Title = string.IsNullOrWhiteSpace(media.Title) ? root.Title : media.Title,
+            DownloadType = mode,
+            SelectedResolution = format?.FormatId ?? "best",
+            SelectedVideoFormatId = format?.FormatId ?? string.Empty,
+            MediaId = media.MediaId,
+            QualitySelection = BuildQualityPolicy(format is null ? "BEST_AVAILABLE" : "EXACT_FORMAT",
+                root.DefaultContainer, true, false, format),
+            ThumbnailUrl = string.IsNullOrWhiteSpace(media.ThumbnailUrl) ? root.ThumbnailUrl : media.ThumbnailUrl,
+            Author = string.IsNullOrWhiteSpace(media.Author) ? root.Author : media.Author
+        };
+    }
+
     private static readonly Regex ShareLinkRegex = new(
         @"https?://(?:(?!https?://)[^\s""'<>])+|\bBV[0-9A-Za-z]{10}\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);

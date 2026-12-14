@@ -13,7 +13,7 @@ import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
 WINDOWS=ROOT/'windows'
-VERSION='1.7.65'
+VERSION='1.7.66'
 
 def run(*args):subprocess.run([str(a) for a in args],cwd=ROOT,check=True)
 
