@@ -13,9 +13,9 @@ $body=@"
 @echo off
 call "$setup" >nul
 if errorlevel 1 exit /b 1
-cl.exe /nologo /std:c++17 /EHsc /utf-8 /O2 /MT /c /I"$Win2DInclude" "$source" /Fo"$directory\CompositionImage.obj"
+cl.exe /nologo /std:c++20 /EHsc /utf-8 /O2 /MT /c /I"$Win2DInclude" "$source" /Fo"$directory\CompositionImage.obj"
 if errorlevel 1 exit /b 1
-cl.exe /nologo /std:c++17 /EHsc /utf-8 /O2 /MT /c /I"$Win2DInclude" "$difference" /Fo"$directory\BackgroundDifference.obj"
+cl.exe /nologo /std:c++20 /EHsc /utf-8 /O2 /MT /c /I"$Win2DInclude" "$difference" /Fo"$directory\BackgroundDifference.obj"
 if errorlevel 1 exit /b 1
 link.exe /nologo /DLL /OUT:"$Output" "$directory\CompositionImage.obj" "$directory\BackgroundDifference.obj" windowsapp.lib d2d1.lib d3d11.lib windowscodecs.lib ole32.lib /IMPLIB:"$directory\OmniGraphics.lib"
 "@
