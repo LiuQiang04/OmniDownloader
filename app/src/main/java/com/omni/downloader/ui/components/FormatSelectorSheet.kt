@@ -37,8 +37,6 @@ import com.omni.downloader.data.model.AudioFormat
 import com.omni.downloader.data.model.DownloadType
 import com.omni.downloader.data.model.FormatOption
 import com.omni.downloader.data.model.VideoMetadata
-import com.omni.downloader.ui.model.formatDisplaySummary
-import com.omni.downloader.ui.model.supportsAudioExtraction
 
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -57,7 +55,6 @@ fun FormatSelectorSheet(
     selectedVideoFormat: FormatOption?,
     selectedAudioFormat: AudioFormat,
     onSelectMultiMedia: (Int) -> Unit = {},
-    onSelectType: (DownloadType) -> Unit,
     onSelectVideoFormat: (FormatOption) -> Unit,
     onSelectAudioFormat: (AudioFormat) -> Unit,
     onConfirmDownload: (Boolean) -> Unit,
@@ -404,18 +401,7 @@ fun FormatSelectorSheet(
             Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 模式切换 Tab 卡片头部：左侧为“下载模式”，同行最右侧为“保存封面”可开关的选择
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = strings.downloadType,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 if (currentMedia.thumbnailUrl.isNotEmpty()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -441,45 +427,6 @@ fun FormatSelectorSheet(
             }
             Spacer(modifier = Modifier.height(10.dp))
 
-            val supportsAudioExtraction = currentMedia.supportsAudioExtraction()
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ModeTabChip(
-                    modifier = Modifier.weight(1f),
-                    title = strings.tabVideo,
-                    icon = Icons.Outlined.Videocam,
-                    isSelected = selectedType == DownloadType.VIDEO_WITH_AUDIO,
-                    onClick = { onSelectType(DownloadType.VIDEO_WITH_AUDIO) }
-                )
-                ModeTabChip(
-                    modifier = Modifier.weight(1f),
-                    title = strings.tabMute,
-                    icon = Icons.Outlined.VolumeOff,
-                    isSelected = selectedType == DownloadType.VIDEO_ONLY,
-                    onClick = { onSelectType(DownloadType.VIDEO_ONLY) }
-                )
-                if (supportsAudioExtraction) {
-                    ModeTabChip(
-                        modifier = Modifier.weight(1f),
-                        title = strings.tabAudio,
-                        icon = Icons.Outlined.Audiotrack,
-                        isSelected = selectedType == DownloadType.AUDIO_ONLY,
-                        onClick = { onSelectType(DownloadType.AUDIO_ONLY) }
-                    )
-                }
-                ModeTabChip(
-                    modifier = Modifier.weight(1f),
-                    title = strings.tabGif,
-                    icon = Icons.Outlined.Gif,
-                    isSelected = selectedType == DownloadType.GIF,
-                    onClick = { onSelectType(DownloadType.GIF) }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
             // 模式对应选项内容区域
             if (currentMedia.qualityEvidence.isNotBlank()) {
                 Text(currentMedia.qualityEvidence, style = MaterialTheme.typography.bodySmall,
@@ -498,9 +445,9 @@ fun FormatSelectorSheet(
                 Spacer(Modifier.height(8.dp))
             }
             when (selectedType) {
-                DownloadType.VIDEO_WITH_AUDIO -> {
+                DownloadType.VIDEO_WITH_AUDIO, DownloadType.VIDEO_ONLY -> if (currentMedia.availableVideoFormats.size > 1) {
                     Text(
-                        text = strings.selectResolutionWithAudio,
+                        text = strings.resolution,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -512,28 +459,6 @@ fun FormatSelectorSheet(
                         currentMedia.availableVideoFormats.forEach { format ->
                             FormatRowItem(
                                 format = format,
-                                alternatives = currentMedia.availableVideoFormats,
-                                isSelected = selectedVideoFormat?.formatId == format.formatId,
-                                onClick = { onSelectVideoFormat(format) }
-                            )
-                        }
-                    }
-                }
-                DownloadType.VIDEO_ONLY -> {
-                    Text(
-                        text = strings.selectResolutionMute,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        currentMedia.availableVideoFormats.forEach { format ->
-                            FormatRowItem(
-                                format = format,
-                                alternatives = currentMedia.availableVideoFormats,
                                 isSelected = selectedVideoFormat?.formatId == format.formatId,
                                 onClick = { onSelectVideoFormat(format) }
                             )
@@ -739,47 +664,8 @@ private fun MultiMediaChip(
 }
 
 @Composable
-private fun ModeTabChip(
-    modifier: Modifier = Modifier,
-    title: String,
-    icon: ImageVector,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    val borderColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-    val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(bgColor)
-            .border(width = if (isSelected) 2.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(10.dp))
-            .clickable { onClick() }
-            .padding(vertical = 10.dp, horizontal = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
 private fun FormatRowItem(
     format: FormatOption,
-    alternatives: List<FormatOption>,
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
@@ -814,7 +700,7 @@ private fun FormatRowItem(
         RadioButton(selected = isSelected, onClick = onClick)
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-            text = formatDisplaySummary(format, alternatives, com.omni.downloader.ui.localization.LocalAppStrings.current),
+            text = listOf(format.resolutionLabel, format.approximateSize).filter { it.isNotBlank() }.joinToString(" · "),
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,

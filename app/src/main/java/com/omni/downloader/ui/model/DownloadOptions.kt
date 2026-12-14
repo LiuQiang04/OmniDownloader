@@ -28,3 +28,38 @@ internal fun formatDisplaySummary(format: FormatOption, alternatives: List<Forma
     val container = if (format.formatId == "ugoira_zip") "ZIP + JSON" else format.ext.uppercase(Locale.ROOT).ifBlank { strings.formatPending }
     return "$dimensions · $container · ${shown.approximateSize.ifBlank { strings.sizePending }}"
 }
+
+/** Keep the actual format identity and signed source URL behind each displayed resolution. */
+internal fun VideoMetadata.resolutionChoices(container: String): VideoMetadata {
+    val choices = availableVideoFormats.filterNot { it.isAudioOnly }
+    if (choices.any { it.formatId.startsWith("ugoira_") }) return this
+    fun edge(f: FormatOption): Int {
+        if (f.width > 0 && f.height > 0) return minOf(f.width, f.height)
+        if (f.height > 0 || f.width > 0) return maxOf(f.height, f.width)
+        val label = f.resolutionLabel.trim().lowercase(Locale.ROOT)
+        return Regex("""(?:^|\D)(\d{3,4})p\b""").find(label)?.groupValues?.get(1)?.toIntOrNull()
+            ?: label.toIntOrNull() ?: when (label) {
+                "8k" -> 4320
+                "6k" -> 3240
+                "5k" -> 2880
+                "4k" -> 2160
+                "2k" -> 1440
+                else -> 0
+            }
+    }
+    val ranking = compareBy<FormatOption> { !it.isSynthetic }.thenBy {
+        val codec = it.vcodec.lowercase(Locale.ROOT)
+        if (container == "webm") codec.startsWith("vp") || codec.startsWith("av01")
+        else codec.startsWith("avc") || codec.startsWith("h264") || codec.startsWith("h.264")
+    }.thenBy { it.ext == container }.thenBy { it.fps }.thenBy { it.videoBitrateKbps }
+    val groups = choices.groupBy(::edge)
+    val formats = groups.keys.filter { it > 0 || groups.size == 1 }.sortedDescending().map { height ->
+        val best = groups.getValue(height).maxWith(ranking)
+        if (height > 0) best.copy(resolutionLabel = "${height}p") else best
+    }
+    return copy(availableVideoFormats = formats, multiMediaList = multiMediaList.map { it.resolutionChoices(container) })
+}
+
+internal fun VideoMetadata.canDownloadImmediately(mode: com.omni.downloader.data.model.DownloadType): Boolean =
+    multiMediaList.size <= 1 && mode != com.omni.downloader.data.model.DownloadType.AUDIO_ONLY &&
+        (multiMediaList.firstOrNull() ?: this).availableVideoFormats.size <= 1

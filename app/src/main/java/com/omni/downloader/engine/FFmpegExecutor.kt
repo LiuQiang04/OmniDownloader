@@ -85,6 +85,14 @@ object FFmpegExecutor {
         executeCommand(context, commands)
     }
 
+    /** Remux at the common export boundary, including direct MP4 and native extractor outputs. */
+    suspend fun remux(context: Context, input: File, output: File): Result<Unit> = withContext(Dispatchers.IO) {
+        val ffmpeg = getFFmpegBinary(context)
+            ?: return@withContext Result.failure(Exception("FFmpeg unavailable"))
+        val args = listOf(ffmpeg.absolutePath, "-y", "-i", input.absolutePath, "-map", "0:v:0", "-map", "0:a?")
+        executeCommand(context, args + listOf("-c", "copy", output.absolutePath))
+    }
+
     /**
      * 抽取音频并导出
      */

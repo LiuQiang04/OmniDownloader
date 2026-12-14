@@ -1,6 +1,7 @@
 package com.omni.downloader.data.repository
 
 import android.content.Context
+import com.omni.downloader.data.model.DownloadType
 import android.content.SharedPreferences
 import com.omni.downloader.data.model.RelaySite
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,27 @@ class SettingsRepository private constructor(context: Context) {
         ignoreUnknownKeys = true
         isLenient = true
         coerceInputValues = true
+    }
+
+    private val _defaultDownloadType = MutableStateFlow(
+        downloadModes.firstOrNull { it.name == prefs.getString("defaultDownloadType", null) }
+            ?: DownloadType.VIDEO_WITH_AUDIO
+    )
+    val defaultDownloadType = _defaultDownloadType.asStateFlow()
+    fun setDefaultDownloadType(mode: DownloadType) {
+        require(mode in downloadModes)
+        prefs.edit().putString("defaultDownloadType", mode.name).apply()
+        _defaultDownloadType.value = mode
+    }
+
+    private val _defaultContainer = MutableStateFlow(
+        prefs.getString("defaultContainer", null)?.takeIf { it in containers } ?: "mp4"
+    )
+    val defaultContainer = _defaultContainer.asStateFlow()
+    fun setDefaultContainer(container: String) {
+        require(container in containers)
+        prefs.edit().putString("defaultContainer", container).apply()
+        _defaultContainer.value = container
     }
 
     private val _proxyUrl = MutableStateFlow(prefs.getString(KEY_PROXY_URL, "") ?: "")
@@ -213,6 +235,9 @@ class SettingsRepository private constructor(context: Context) {
     }
 
     companion object {
+        val downloadModes = listOf(DownloadType.VIDEO_WITH_AUDIO, DownloadType.VIDEO_ONLY, DownloadType.AUDIO_ONLY, DownloadType.GIF)
+        val containers = listOf("mp4", "auto", "mkv", "webm")
+
         private const val KEY_PROXY_URL = "key_proxy_url"
         private const val KEY_HOME_RELAY_EXPANDED = "key_home_relay_expanded"
         private const val KEY_DOWNLOAD_PATH = "key_download_path"

@@ -46,6 +46,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.omni.downloader.ui.model.hasSourceQualityChoices
+import com.omni.downloader.ui.model.resolutionChoices
+import com.omni.downloader.ui.model.canDownloadImmediately
+import com.omni.downloader.engine.WeChatChannels
+import kotlinx.coroutines.CompletableDeferred
 import java.io.File
 import java.util.UUID
 
@@ -128,7 +132,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun analyzeImages() = startRoutedAnalysis(imageInput.value, MediaPage.IMAGES)
 
+    class ChannelsRequest(val share: String) {
+        internal val result = CompletableDeferred<String>()
+    }
+
+    private val _channelsRequest = MutableStateFlow<ChannelsRequest?>(null)
+    val channelsRequest = _channelsRequest.asStateFlow()
+
+    fun finishChannelsRequest(request: ChannelsRequest, preview: String?) {
+        if (request !== _channelsRequest.value) return
+        _channelsRequest.value = null
+        if (preview == null) request.result.cancel() else request.result.complete(preview)
+    }
+
     private fun cancelMediaAnalysis() {
+        _channelsRequest.value?.result?.cancel()
+        _channelsRequest.value = null
         val oldJob=analysisJob;val oldProcess=analysisProcessId
         analysisGeneration++
         _analysisStage.value = ""
@@ -180,6 +199,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         showDestination(origin)
         analysisJob = launchAnalysis launch@{
             try {
+                val share = WeChatChannels.shareUrl(target)
+                if (share != null) {
+                    resolvedUrl = share
+                    showDestination(MediaPage.VIDEO)
+                    val request = ChannelsRequest(share)
+                    _channelsRequest.value = request
+                    val preview = request.result.await()
+                    val video = try {
+                        WeChatChannels.resolve(share, preview)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: WeChatChannels.UnsupportedPost) {
+                        error("[NO_MEDIA] " + strings.channelsUnsupported)
+                    } catch (_: Exception) {
+                        // Do not surface signed playback URLs or temporary preview tokens.
+                        error("[NO_MEDIA] " + strings.channelsUnavailable)
+                    }
+                    currentCoroutineContext().ensureActive()
+                    if (generation == analysisGeneration) applyVideoMetadata(video, share, origin == MediaPage.VIDEO, context)
+                    return@launch
+                }
                 resolvedUrl = UrlSniffer.sanitizeAndResolveUrl(target)
                 currentCoroutineContext().ensureActive()
                 // Browser assistance must receive the resolved target even when
@@ -197,6 +237,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         onPreview = { candidate -> withContext(Dispatchers.Main.immediate) {
                             if (!autoDownload && generation == analysisGeneration &&
                                 (douyinScope == null || douyinScope == com.omni.downloader.engine.DouyinAutoResolver.scope(getApplication(), proxy))) {
+                                // Wait for final quality before deciding to start a single stream.
+                                if (!previewShown && candidate.resolutionChoices(settingsRepository.defaultContainer.value)
+                                        .canDownloadImmediately(settingsRepository.defaultDownloadType.value)) return@withContext
                                 if (!previewShown) {
                                     showDestination(MediaPage.VIDEO)
                                     applyVideoMetadata(candidate, target, false, null)
@@ -242,7 +285,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     is ParsedContent.Video -> {
                         showDestination(MediaPage.VIDEO)
                         if (previewShown) updateProgressiveMetadata(content.metadata)
-                        else applyVideoMetadata(content.metadata, target, autoDownload && origin == MediaPage.VIDEO, context)
+                        else applyVideoMetadata(content.metadata, target, origin == MediaPage.VIDEO, context)
                     }
                     is ParsedContent.Images -> { showDestination(MediaPage.IMAGES); imagePost.value = content.post }
                 }
@@ -283,6 +326,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val batchDownloads get() = batchOwner.value
 
     override fun onCleared() { if (batchOwner.isInitialized()) batchOwner.value.close(); cancelMediaAnalysis(); super.onCleared() }
+    fun acceptPageVideos(data: VideoMetadata) {
+        cancelMediaAnalysis()
+        _errorDialogDetail.value = null
+        applyVideoMetadata(data, data.url, true, null)
+    }
+
     fun acceptBrowserVideo(item: String, url: String) {
         com.omni.downloader.engine.DouyinAutoResolver.invalidate(url)
         cancelMediaAnalysis()
@@ -299,7 +348,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     com.omni.downloader.engine.DomesticDirectExtractor.confirmDouyinMetadata(parsed, verifyHighest = true, budgetMillis = 12_000)
                 }
                 currentCoroutineContext().ensureActive()
-                if (generation == analysisGeneration) applyVideoMetadata(metadata, url, false, null)
+                if (generation == analysisGeneration) applyVideoMetadata(metadata, url, true, null)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
                 if (generation == analysisGeneration) _errorDialogDetail.value = com.omni.downloader.engine.LogSanitizer.sanitize(error.message.orEmpty())
@@ -529,15 +578,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _selectedMultiMediaIndex.value = index
         val sub = meta.multiMediaList[index]
         _selectedVideoFormat.value = sub.availableVideoFormats.firstOrNull()
-        if (sub.isGif) {
-            _selectedDownloadType.value = DownloadType.GIF
-        } else {
-            _selectedDownloadType.value = DownloadType.VIDEO_WITH_AUDIO
-        }
-    }
-
-    fun selectDownloadType(type: DownloadType) {
-        _selectedDownloadType.value = type
+        _selectedDownloadType.value = if (sub.isGif) DownloadType.GIF else settingsRepository.defaultDownloadType.value
     }
 
     fun selectVideoFormat(format: FormatOption) {
@@ -598,7 +639,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** A late enhancement updates choices, never reopens a dismissed sheet or queues another task. */
-    internal fun updateProgressiveMetadata(data: VideoMetadata) {
+    internal fun updateProgressiveMetadata(raw: VideoMetadata) {
+        val data = raw.resolutionChoices(settingsRepository.defaultContainer.value)
         val current = _metadata.value ?: return
         if (current.mediaId != data.mediaId || current.siteName != data.siteName) return
         val selected = _selectedVideoFormat.value
@@ -608,28 +650,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         else data.availableVideoFormats.firstOrNull()
     }
 
-    private fun applyVideoMetadata(data: VideoMetadata, extracted: String, autoDownload: Boolean, context: Context?) {
-                _metadata.value = data
-                _selectedMultiMediaIndex.value = com.omni.downloader.engine.MediaSelection.initialIndex(
-                    extracted, data.url, data.multiMediaList.map { it.url }
-                )
-                val activeMeta = data.multiMediaList.getOrElse(_selectedMultiMediaIndex.value) { data }
-                _selectedVideoFormat.value = activeMeta.availableVideoFormats.firstOrNull()
-                // 已识别动图默认导出 GIF，普通视频保留音画合流。
-                _selectedDownloadType.value = if (activeMeta.isGif) DownloadType.GIF else DownloadType.VIDEO_WITH_AUDIO
-                _selectedAudioFormat.value = AudioFormat.MP3
-
-                if (autoDownload && context != null) {
-                    if (data.multiMediaList.size > 1) {
-                        // 发现链接是合集/多视频时，不直接下载，而是先弹出下载选项由用户自己决定如何下载
-                        _message.value = strings.vmCollectionDetected.format(data.multiMediaList.size)
-                        _showFormatSheet.value = true
-                    } else {
-                        startDownload(context)
-                    }
-                } else {
-                    _showFormatSheet.value = true
-                }
+    private fun applyVideoMetadata(raw: VideoMetadata, extracted: String, allowImmediate: Boolean, context: Context?) {
+        val data = raw.resolutionChoices(settingsRepository.defaultContainer.value)
+        _metadata.value = data
+        _qualityPolicy.value = null
+        _selectedMultiMediaIndex.value = com.omni.downloader.engine.MediaSelection.initialIndex(
+            extracted, data.url, data.multiMediaList.map { it.url }
+        )
+        val active = data.multiMediaList.getOrElse(_selectedMultiMediaIndex.value) { data }
+        _selectedVideoFormat.value = active.availableVideoFormats.firstOrNull()
+        val mode = if (active.isGif) DownloadType.GIF else settingsRepository.defaultDownloadType.value
+        _selectedDownloadType.value = mode
+        _selectedAudioFormat.value = AudioFormat.MP3
+        if (allowImmediate && data.canDownloadImmediately(mode)) {
+            startDownload(context ?: getApplication<Application>())
+        } else {
+            _showFormatSheet.value = true
+        }
     }
 
     /**
@@ -664,7 +701,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             selectedResolution = resolutionLabel,
             audioFormat = audioFormat,
             schemaVersion = 3,
-            qualitySelection = qualityFor(type, format, audioFormat),
+            qualitySelection = qualityFor(type, format, audioFormat).let {
+                if (type == DownloadType.AUDIO_ONLY) it else it.copy(container = settingsRepository.defaultContainer.value)
+            },
             selectedVideoFormatId = exactFormatId(format),
             selectedVideoIsMuxed = format?.let { !it.isVideoOnly && !it.isAudioOnly } ?: false,
             mediaId = currentMeta.mediaId,
@@ -672,7 +711,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             selectedWidth = format?.width ?: 0,
             selectedHeight = format?.height ?: 0,
             requireAudio = (format?.acodec?.let { it.isNotBlank() && it != "none" } ?: false) || currentMeta.availableAudioFormats.isNotEmpty(),
-            directMediaUrl = if (currentMeta.siteName == "X (Twitter)" && format?.isVideoOnly == false) format.sourceUrl else DomesticMediaSource.url(currentMeta, format),
+            directMediaUrl = if (format?.formatId == "page_video") format.sourceUrl else if (currentMeta.siteName in setOf("X (Twitter)", WeChatChannels.SITE) && format?.isVideoOnly == false) format.sourceUrl else DomesticMediaSource.url(currentMeta, format),
             directMediaHeaders = DomesticMediaSource.headers(currentMeta.siteName) + format?.sourceHeaders.orEmpty()
         )
 
@@ -725,7 +764,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             title = safeTitle,
             author = author ?: strings.vmRelayAuthor,
             thumbnailUrl = thumbnailUrl,
-            downloadType = DownloadType.VIDEO_WITH_AUDIO,
+            downloadType = settingsRepository.defaultDownloadType.value,
+            qualitySelection = QualitySelection(container = settingsRepository.defaultContainer.value),
             selectedResolution = strings.vmRelayDirectLink,
             schemaVersion = 3,
             audioFormat = AudioFormat.MP3
@@ -870,7 +910,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selectedResolution = resolutionLabel,
                 audioFormat = audioFormat,
                 schemaVersion = 3,
-                qualitySelection = policy,
+                qualitySelection = policy.copy(container = if (finalType == DownloadType.AUDIO_ONLY) audioFormat.ext
+                    else settingsRepository.defaultContainer.value),
                 selectedVideoFormatId = if (sub.siteName == "哔哩哔哩") "" else exactFormatId(subFormat),
                 mediaId = sub.mediaId, expectedDurationMs = subFormat?.sourceDurationMs?.takeIf { it > 0 } ?: sub.expectedDurationMs,
                 selectedWidth = if (sub.siteName == "哔哩哔哩") 0 else subFormat?.width ?: 0,
@@ -881,7 +922,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 collectionTitle = if (isCollection) collectionTitle else null,
                 episodeIndex = if (isCollection) index + 1 else 0,
                 episodeTotal = if (isCollection) totalEpisodes else 0,
-                directMediaUrl = if (sub.siteName == "X (Twitter)" && subFormat?.isVideoOnly == false) subFormat.sourceUrl else DomesticMediaSource.url(sub, subFormat),
+                directMediaUrl = if (subFormat?.formatId == "page_video") subFormat.sourceUrl else if (sub.siteName == "X (Twitter)" && subFormat?.isVideoOnly == false) subFormat.sourceUrl else DomesticMediaSource.url(sub, subFormat),
                 directMediaHeaders = DomesticMediaSource.headers(sub.siteName)
             )
             tasksToAdd.add(task)

@@ -9,11 +9,11 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.omni.downloader"
+        applicationId = "com.omni.downloader.webvideo"
         minSdk = 26
         targetSdk = 34
-        versionCode = 119
-        versionName = "1.7.62"
+        versionCode = 121
+        versionName = "1.7.66"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

@@ -146,6 +146,14 @@ fun HomeScreen(
     val imageResults = rememberHomeImageResults(viewModel, isActive)
     val metadata by viewModel.metadata.collectAsStateWithLifecycle()
     val showSheet by viewModel.showFormatSheet.collectAsStateWithLifecycle()
+    val channelsRequest by viewModel.channelsRequest.collectAsStateWithLifecycle()
+    if (isActive) channelsRequest?.let { request ->
+        androidx.compose.runtime.key(request) {
+            com.omni.downloader.ui.components.ChannelsLogin(request.share) { preview ->
+                viewModel.finishChannelsRequest(request, preview)
+            }
+        }
+    }
     val errorDialogDetail by viewModel.errorDialogDetail.collectAsStateWithLifecycle()
     val selectedMultiMediaIndex by viewModel.selectedMultiMediaIndex.collectAsStateWithLifecycle()
     val selectedType by viewModel.selectedDownloadType.collectAsStateWithLifecycle()
@@ -284,6 +292,8 @@ fun HomeScreen(
             dismissButton = {
                 Row {
                     if (errorDialogDetail?.contains("BROWSER_ASSIST_REQUIRED") == true ||
+                        (com.omni.downloader.engine.LinkNormalizer.platformOf(inputUrl) == com.omni.downloader.engine.LinkNormalizer.PLATFORM_GENERIC &&
+                            com.omni.downloader.engine.WeChatChannels.shareUrl(inputUrl) == null) ||
                         (com.omni.downloader.engine.LinkNormalizer.platformOf(inputUrl) == "抖音" &&
                             errorDialogDetail.orEmpty().let { "MEDIA_UNCONFIRMED" in it || "AUTH_REQUIRED" in it || "CHALLENGE_REQUIRED" in it })) {
                         TextButton(
@@ -326,6 +336,10 @@ fun HomeScreen(
         } else MediaCaptureDialog(
             startUrl = captureUrl,
             onDismissRequest = { showMediaCapture = false },
+            onPageVideos = { videos ->
+                showMediaCapture = false
+                viewModel.acceptPageVideos(videos)
+            },
             onCaptured = { directUrl ->
                 showMediaCapture = false
                 viewModel.startDirectDownload(
@@ -346,7 +360,6 @@ fun HomeScreen(
             selectedVideoFormat = selectedVideoFormat,
             selectedAudioFormat = selectedAudioFormat,
             onSelectMultiMedia = { viewModel.selectMultiMediaIndex(it) },
-            onSelectType = { viewModel.selectDownloadType(it) },
             onSelectVideoFormat = { viewModel.selectVideoFormat(it) },
             onSelectAudioFormat = { viewModel.selectAudioFormat(it) },
             onConfirmDownload = { saveCover -> viewModel.startDownload(context, saveCover) },

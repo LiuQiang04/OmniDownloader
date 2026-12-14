@@ -296,6 +296,10 @@ object DownloadEngine {
             Result.success(metadata)
         } catch (e: Exception) {
             val errorMsg = formatDetailedError(e)
+            if (site == LinkNormalizer.PLATFORM_GENERIC && e !is kotlinx.coroutines.CancellationException) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                WebPageVideos.readPage(cleanUrl)?.let { return@withContext Result.success(it) }
+            }
             Log.e(TAG, "yt-dlp 解析报错: $errorMsg", e)
             Result.failure(Exception(nativeFailure?.let { "原生解析失败: $it；通用引擎失败: $errorMsg" } ?: errorMsg, e))
         } finally {
@@ -440,6 +444,15 @@ object DownloadEngine {
                     val video = File(source.parentFile, "gif-encoded-${task.id}.mp4")
                     FFmpegExecutor.gifToMp4(context, source, video).getOrThrow()
                     source = video
+                }
+                val container = task.qualitySelection.container
+                if (task.downloadType in setOf(DownloadType.VIDEO_WITH_AUDIO, DownloadType.VIDEO_ONLY) &&
+                    container in setOf("mp4", "mkv", "webm") && !source.extension.equals(container, true)) {
+                    val remuxed = File(source.parentFile, "${source.nameWithoutExtension}.$container")
+                    FFmpegExecutor.remux(context, source, remuxed).getOrThrow()
+                    MediaVerifier.verifyTask(remuxed, task, context)?.let { error(it) }
+                    source.delete()
+                    source = remuxed
                 }
                 MediaVerifier.verifyTask(source, task, context)?.let {
                     if (task.downloadType == DownloadType.GIF) ready.delete()
@@ -790,14 +803,18 @@ object DownloadEngine {
                 }
             }
 
-            val stagedFile = findGeneratedFile(stagingDir, task.id, lastReportedPath)
+            var stagedFile = findGeneratedFile(stagingDir, task.id, lastReportedPath)
                 ?: findGeneratedFile(publicDir, task.id, lastReportedPath)
 
             if (task.downloadType == DownloadType.VIDEO_ONLY && stagedFile != null && MediaVerifier.probe(stagedFile)?.hasAudio == true) {
                 val muted = File(stagingDir, "muted_${task.id}.mp4")
                 FFmpegExecutor.stripAudio(context, stagedFile, muted).getOrThrow()
                 check(MediaVerifier.probe(muted)?.hasAudio == false) { "[POSTPROCESS_FAILED] 仅视频成品仍包含音轨" }
-                muted.copyTo(stagedFile, overwrite = true); muted.delete()
+                val target = File(stagedFile.parentFile, "${stagedFile.nameWithoutExtension}.mp4")
+                muted.copyTo(target, overwrite = true)
+                if (target != stagedFile) stagedFile.delete()
+                muted.delete()
+                stagedFile = target
             }
             val finalFile = if (stagedFile != null && stagedFile.exists()) {
                 if (task.downloadType == DownloadType.GIF) {

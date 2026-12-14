@@ -64,6 +64,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 fun MediaCaptureDialog(
     startUrl: String,
     onDismissRequest: () -> Unit,
+    onPageVideos: (com.omni.downloader.data.model.VideoMetadata) -> Unit,
     onCaptured: (String) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -155,6 +156,20 @@ fun MediaCaptureDialog(
                         identity?.apply(desktop)
                         browser?.loadUrl(startUrl)
                     }) { Text(if (desktop) strings.desktopSwitchLabel else strings.mobileSwitchLabel) }
+                }
+                if (platform == com.omni.downloader.engine.LinkNormalizer.PLATFORM_GENERIC) {
+                    TextButton(onClick = {
+                        val view = browser ?: return@TextButton
+                        val page = view.url ?: return@TextButton
+                        view.evaluateJavascript(com.omni.downloader.engine.WebPageVideos.READ_PLAYERS) { raw ->
+                            if (browser !== view || page != view.url) return@evaluateJavascript
+                            val videos = runCatching {
+                                com.omni.downloader.engine.WebPageVideos.fromSources(page, org.json.JSONArray(raw))
+                            }.getOrNull()
+                            if (videos != null) onPageVideos(videos)
+                            else android.widget.Toast.makeText(context, strings.vmNoMediaResources, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Text(strings.readWebVideos) }
                 }
                 candidate?.let { source ->
                     Button(shape = MaterialTheme.shapes.medium, onClick = { onCaptured(source) }, modifier = Modifier.fillMaxWidth()) { Text(strings.downloadCaptured) }

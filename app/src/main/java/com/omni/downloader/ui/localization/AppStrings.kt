@@ -540,6 +540,15 @@ class AppStrings internal constructor(private val values: Array<String>) {
     val platformLabelIqiyi: String get() = values[529]
     val platformLabelHuya: String get() = values[530]
     val analyzeClipboard: String get() = values[531]
+    val videoContainer: String get() = values[532]
+    val autoContainer: String get() = values[533]
+    val singleResolutionHint: String get() = values[534]
+    val channelsLogin: String get() = values[535]
+    val channelsHint: String get() = values[536]
+    val channelsContinue: String get() = values[537]
+    val channelsUnavailable: String get() = values[538]
+    val channelsUnsupported: String get() = values[539]
+    val readWebVideos: String get() = values[540]
 }
 
 private class AppStringsBuilder {
@@ -1075,6 +1084,15 @@ private class AppStringsBuilder {
     lateinit var platformLabelIqiyi: String
     lateinit var platformLabelHuya: String
     lateinit var analyzeClipboard: String
+    lateinit var videoContainer: String
+    lateinit var autoContainer: String
+    lateinit var singleResolutionHint: String
+    lateinit var channelsLogin: String
+    lateinit var channelsHint: String
+    lateinit var channelsContinue: String
+    lateinit var channelsUnavailable: String
+    lateinit var channelsUnsupported: String
+    lateinit var readWebVideos: String
 
     fun build(): AppStrings = AppStrings(arrayOf(
         navHome,
@@ -1608,7 +1626,16 @@ private class AppStringsBuilder {
         platformLabelYouku,
         platformLabelIqiyi,
         platformLabelHuya,
-        analyzeClipboard
+        analyzeClipboard,
+        videoContainer,
+        autoContainer,
+        singleResolutionHint,
+        channelsLogin,
+        channelsHint,
+        channelsContinue,
+        channelsUnavailable,
+        channelsUnsupported,
+        readWebVideos
     ))
 }
 
@@ -2148,6 +2175,15 @@ val ZhHansStrings = appStrings {
     platformLabelIqiyi = "爱奇艺"
     platformLabelHuya = "虎牙"
     analyzeClipboard = "解析剪切板"
+    videoContainer = "封装容器"
+    autoContainer = "自动"
+    singleResolutionHint = "单个视频只有一种清晰度时，解析后自动下载。"
+    channelsLogin = "微信视频号 · 腾讯元宝"
+    channelsHint = "请登录腾讯元宝后继续。只向元宝提交视频号分享链接。"
+    channelsContinue = "登录完成，继续解析"
+    channelsUnavailable = "未取得可播放的视频，请检查登录状态或重新分享。"
+    channelsUnsupported = "微信将这条内容标记为图集或直播，暂不支持下载。"
+    readWebVideos = "读取页面视频"
 }
 
 val ZhHantStrings = appStrings {
@@ -2683,6 +2719,15 @@ val ZhHantStrings = appStrings {
     platformLabelIqiyi = "愛奇藝"
     platformLabelHuya = "虎牙"
     analyzeClipboard = "解析剪貼簿"
+    videoContainer = "封裝容器"
+    autoContainer = "自動"
+    singleResolutionHint = "單一影片只有一種畫質時，解析後自動下載。"
+    channelsLogin = "微信視頻號 · 騰訊元寶"
+    channelsHint = "請登入騰訊元寶後繼續。只向元寶提交視頻號分享連結。"
+    channelsContinue = "登入完成，繼續解析"
+    channelsUnavailable = "未取得可播放的影片，請檢查登入狀態或重新分享。"
+    channelsUnsupported = "微信將這則內容標記為圖集或直播，暫不支援下載。"
+    readWebVideos = "讀取頁面影片"
 }
 
 val EnStrings = appStrings {
@@ -3218,6 +3263,15 @@ val EnStrings = appStrings {
     platformLabelIqiyi = "iQIYI"
     platformLabelHuya = "Huya"
     analyzeClipboard = "Analyze Clipboard"
+    videoContainer = "Container"
+    autoContainer = "Automatic"
+    singleResolutionHint = "A single video with one resolution downloads automatically after analysis."
+    channelsLogin = "WeChat Channels · Tencent Yuanbao"
+    channelsHint = "Sign in to Tencent Yuanbao to continue. Only the Channels share link is submitted to Yuanbao."
+    channelsContinue = "Continue after sign-in"
+    channelsUnavailable = "No playable video. Check your sign-in or share the video again."
+    channelsUnsupported = "WeChat marked this post as a gallery or live stream. Downloads are unavailable."
+    readWebVideos = "Read page videos"
 }
 
 val JaStrings = appStrings {
@@ -3753,6 +3807,15 @@ val JaStrings = appStrings {
     platformLabelIqiyi = "iQIYI"
     platformLabelHuya = "虎牙"
     analyzeClipboard = "クリップボードを解析"
+    videoContainer = "コンテナ形式"
+    autoContainer = "自動"
+    singleResolutionHint = "単体の動画で解像度が 1 種類だけの場合は解析後に自動でダウンロードします。"
+    channelsLogin = "WeChat チャンネル · Tencent Yuanbao"
+    channelsHint = "Tencent Yuanbao にログインしてください。共有リンクだけを Yuanbao に送信します。"
+    channelsContinue = "ログイン後に解析を続行"
+    channelsUnavailable = "再生できる動画がありません。ログインを確認するか、再度共有してください。"
+    channelsUnsupported = "画像集またはライブ配信のダウンロードには対応していません。"
+    readWebVideos = "ページの動画を読み込む"
 }
 fun resolveAppStrings(languagePreference: String): AppStrings {
     return when (languagePreference) {

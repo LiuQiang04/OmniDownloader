@@ -45,6 +45,9 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import com.omni.downloader.data.repository.SettingsRepository
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import com.omni.downloader.ui.design.TabProgressIndicator
@@ -734,6 +737,23 @@ fun SettingsScreen(
                 }
 
                 if (page == SettingsPage.DOWNLOADS) {
+                    item(key = "download_defaults") {
+                        val mode by imageSettings.defaultDownloadType.collectAsStateWithLifecycle()
+                        val container by imageSettings.defaultContainer.collectAsStateWithLifecycle()
+                        val modes = SettingsRepository.downloadModes.zip(
+                            listOf(strings.tabVideo, strings.tabMute, strings.tabAudio, "GIF")
+                        ).toMap()
+                        val containers = SettingsRepository.containers.associateWith {
+                            if (it == "auto") strings.autoContainer else it.uppercase()
+                        }
+                        OmniCard {
+                            DownloadPreference(strings.downloadType, mode, modes, imageSettings::setDefaultDownloadType)
+                            DownloadPreference(strings.videoContainer, container, containers, imageSettings::setDefaultContainer)
+                            Text(strings.singleResolutionHint, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+
                     // ==================== 存储 ====================
                     item(key = "settings_storage_header") {
                         OmniSectionHeader(title = strings.storageSection)
@@ -1268,6 +1288,25 @@ private fun RelaySiteSettingsItem(
                     tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
                     modifier = Modifier.size(18.dp)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> DownloadPreference(title: String, current: T, choices: Map<T, String>, onChange: (T) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Box {
+            TextButton(onClick = { expanded = true }) { Text(choices.getValue(current) + " ▾") }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                choices.forEach { (key, label) ->
+                    DropdownMenuItem(text = { Text(label) }, onClick = {
+                        expanded = false
+                        onChange(key)
+                    })
+                }
             }
         }
     }
