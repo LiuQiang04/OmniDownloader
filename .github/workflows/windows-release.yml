@@ -5,7 +5,9 @@ on:
       release_tag:
         description: 'Release tag to build and attach Windows binaries to'
         required: true
-        default: 'v1.7.65'
+        default: 'v1.7.66'
+  push:
+    branches: ['release/windows-v*']
 permissions:
   contents: write
 
@@ -17,7 +19,7 @@ jobs:
       - name: Checkout target tag
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag }}
+          ref: ${{ inputs.release_tag || github.sha }}
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -46,48 +48,33 @@ jobs:
         shell: pwsh
         run: |
           python windows/build_release.py --mode web
-          python tools/build_unified_windows.py --skip-engine
+          python tools/build_unified_windows.py
 
-      - name: Sync assets, verify checksums, and publish release
+      - name: Save tested Windows packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-packages
+          path: |
+            windows/release/OmniDownloader-*-Windows-x64.zip
+            windows/release/OmniDownloader_Web-*.zip
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Attach binaries to the matching release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         shell: pwsh
         run: |
-          $tag = "${{ inputs.release_tag }}"
-          $stage = "release/ci-stage"
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "windows/release/OmniDownloader-1.7.65-Windows-x64.zip" "$stage/" -Force
-          Copy-Item "windows/release/OmniDownloader_Web-1.7.65.zip" "$stage/" -Force
-
-          $relJson = gh release view $tag -R ${{ github.repository }} --json databaseId,assets | ConvertFrom-Json
-          $need = @("OmniDownloader-1.7.62-arm64-v8a.apk", "OmniDownloader-1.7.61-unsigned.ipa", "OmniDownloader-1.7.65-source.zip", "OmniDownloader_Source_LATEST.zip", "RELEASE_NOTES.md")
-          foreach ($asset in $relJson.assets) {
-            if ($need -contains $asset.name -and $asset.state -eq "uploaded") {
-              Write-Host "Downloading existing release asset $($asset.name)..."
-              curl.exe -fsSL -H "Authorization: Bearer $env:GH_TOKEN" -H "Accept: application/octet-stream" -o "$stage/$($asset.name)" $asset.apiUrl
-              if ($LASTEXITCODE -ne 0) { throw "Failed to download $($asset.name)" }
-            }
+          $tag = $env:RELEASE_TAG
+          if (!$tag) { $tag = $env:GITHUB_REF_NAME -replace '^release/windows-', '' }
+          if ($tag -notmatch '^v[0-9][0-9A-Za-z.-]*$') { throw "Invalid release tag" }
+          $assets = @(Get-Item windows/release/OmniDownloader-*-Windows-x64.zip, windows/release/OmniDownloader_Web-*.zip)
+          if ($assets.Count -ne 2) { throw "Missing Windows packages" }
+          $lines = foreach ($asset in $assets) {
+            $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($asset.Name)"
           }
-
-          Copy-Item "$stage/OmniDownloader-1.7.62-arm64-v8a.apk" "$stage/OmniDownloader_LATEST.apk" -Force
-          $order = @(
-            "OmniDownloader-1.7.65-Windows-x64.zip",
-            "OmniDownloader_Web-1.7.65.zip",
-            "OmniDownloader-1.7.62-arm64-v8a.apk",
-            "OmniDownloader_LATEST.apk",
-            "OmniDownloader-1.7.61-unsigned.ipa",
-            "OmniDownloader-1.7.65-source.zip",
-            "OmniDownloader_Source_LATEST.zip",
-            "RELEASE_NOTES.md"
-          )
-          $lines = foreach ($name in $order) {
-            if (-not (Test-Path "$stage/$name")) { throw "Missing asset $name in stage" }
-            $h = (Get-FileHash "$stage/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$h  $name"
-          }
-          [System.IO.File]::WriteAllText("$stage/SHA256SUMS.txt", ($lines -join "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
-          $uploadArgs = ($order + "SHA256SUMS.txt") | ForEach-Object { "$stage/$_" }
-          gh release upload $tag $uploadArgs -R ${{ github.repository }} --clobber
-          if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
-          gh release edit $tag -R ${{ github.repository }} --draft=false --latest --notes-file "$stage/RELEASE_NOTES.md"
-          if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
+          $lines | Set-Content -Encoding utf8NoBOM SHA256SUMS-Windows.txt
+          gh release upload $tag $assets.FullName SHA256SUMS-Windows.txt --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Upload failed" }
