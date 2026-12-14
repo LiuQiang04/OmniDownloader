@@ -1,0 +1,23 @@
+name: Verify and attach signed Android coexistence package
+on:
+  push:
+    branches: ['release/android-assets-v1.7.66']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the Android package
+        run: |
+          sha256sum -c SHA256SUMS-Android.txt
+          tools=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          "$tools" verify --print-certs OmniDownloader-1.7.66-arm64-v8a-coexist.apk | grep '5e2f3877c1102709dc5c18ae6f2e2cf44c4da37cc28481e7a2f53e1909334bac'
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload v1.7.66 OmniDownloader-1.7.66-arm64-v8a-coexist.apk SHA256SUMS-Android.txt
