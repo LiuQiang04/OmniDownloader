@@ -97,14 +97,21 @@ def edge_profile(profile, url='about:blank', proxy='', visible=True, *, _leased=
         connection = connection_context = None
         try:
             deadline = time.monotonic() + 15
-            while not port_file.is_file():
+            while True:
+                # On Windows Edge creates this file before releasing its exclusive
+                # write handle. Wait for both lines inside the startup deadline.
+                try:
+                    lines = port_file.read_text('utf-8').splitlines()
+                    if len(lines) >= 2 and lines[1]:
+                        break
+                except (FileNotFoundError, PermissionError):
+                    pass
                 if process.poll() is not None:
                     time.sleep(.2)
                     if not _find_profile_browser_pids(profile):
                         raise RuntimeError('[PROFILE_BUSY] 浏览器未启动，请关闭先前登录窗口后重试')
                 if time.monotonic() > deadline: raise RuntimeError('[DEBUG_UNAVAILABLE] Edge 调试通道不可用，请检查浏览器策略')
                 time.sleep(.1)
-            lines = port_file.read_text('utf-8').splitlines()
             port = int(lines[0])
             endpoint = lines[1]
             if not 0 < port < 65536 or not endpoint.startswith('/devtools/browser/'):
